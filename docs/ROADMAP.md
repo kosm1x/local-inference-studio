@@ -1232,7 +1232,8 @@ every case); the rep keys differ because the server identity is a key input
 Operator request 2026-11-21: research and test AtomicChat/Inkling-2-Mini-Uncensored-GGUF
 against the default on every scale. Verdict: NOT ADOPTED as the default; a credible
 candidate once the engine hold is lifted and upstream settles. No code changed; the
-pinned b11868 stays; the model files are on disk but not in `models/manifest.json`.
+pinned b11868 stays; the model files were never in `models/manifest.json`, and the
+operator had them and the side engine deleted on 2026-12-04.
 
 What it is (vendor cards, UNVERIFIED unless a figure below says measured): Thinking
 Machines Inkling 2 Mini, released 2026-11-20, Apache-2.0, 26.4B MoE with 3.4B active

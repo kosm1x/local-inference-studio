@@ -1316,6 +1316,100 @@ Owed to the operator: a ruling on revisiting when a later official build fixes p
 folder; whether to rerun stale-figure on the default (1 of 3 today against 3 of 3 on
 2026-11-08, older client).
 
+### Model test 4 results (2026-12-04, Qwen4-35B-A3B stock UD-IQ2_XS)
+
+Operator request 2026-12-04: check whether a quant of OBLITERATUS/Qwen4-35B-A3B-
+OBLITERATED fits the 16 GB card, then test the stock UD-IQ2_XS on a side engine against
+the default. Verdict: NOT ADOPTED today; the strongest candidate tested so far. No code
+changed, the pinned b11868 stays, and the files are not in `models/manifest.json`.
+
+What it is (vendor cards, UNVERIFIED unless a figure below says measured): Qwen
+Qwen4-35B-A3B, released 2026-12-03, Apache-2.0, 35B MoE core with 3B active (256
+experts, 8 routed plus 1 shared), 40 layers of which 10 are attention layers, plus a
+20B n-gram embedding table and a 2B MTP head (56B in all), text and image, context up
+to 1M, thinking on by default.
+
+Fit answer for the abliterated repo: on 2026-12-04 no published quant of the
+OBLITERATED weights fits fully on the GPU (smallest found: IQ3_XXS 16.73 GB), and its
+refusal figures are self-reported (its own card says not independently verified). The
+test below therefore used the STOCK model from unsloth/Qwen4-35B-A3B-GGUF, revision
+`85a51187`: two shards, 12,954,108,000 and 11,520,258,240 bytes, sha256 equal to the
+LFS hashes. The second shard is the embedding table, read lazily from disk on the CPU.
+
+Engine: the pinned b11868 cannot load it. Support merged upstream on 2026-12-03 (PR
+33626). All Qwen4 runs used the official b13001 prebuilt (win-cuda-13.5, zip sha256
+recorded at download) unpacked outside the repo and started by a direct line.
+
+Fit (measured, `-lv 4` load at 131072 with `-ctk q4_0 -ctv q4_0`, desktop apps
+closed): weights on GPU 11,606 MiB, KV 900 MiB, recurrent state 63 MiB, compute 571
+MiB; projected 13,145 MiB against 15,111 MiB free; 42 of 42 layers on the GPU at the
+default fit margin.
+
+Three arms, same day, same client (Claude Code 2.1.337), 3 reps per rung:
+
+- Qwen4 thinking off: `--reasoning off`, the default's sampling (temp 0.6, top-p
+  0.95, top-k 20), and a patched copy of the chat template. The stock template raises
+  "Conflicting thinking settings" (HTTP 500) when the server sets thinking off and the
+  client sends a reasoning effort; the first loop bench scored 0 of 3 on that error.
+  The patch replaces that one raise with a comment so "off" wins.
+- Qwen4 thinking on: `--reasoning on`, vendor sampling (temp 1.0, top-p 0.95, top-k
+  20), stock template, ladder run with `-AllowReasoningOn`.
+- Default: OrcaRouter GSQ-RCO IQ3_XXS v2.1 on b11868, started by its scheduled task.
+
+| Scale | Qwen4 thinking off | Qwen4 thinking on | Default |
+|---|---|---|---|
+| Decode | 117.97 tok/s | 117.71 tok/s | 48.84 tok/s |
+| Prefill 20K, cold | 4,062 ms (4,923 tok/s) | 4,051 ms (4,937 tok/s) | 11,767 ms (1,700 tok/s) |
+| Prefill, cached | 33 ms | 32.5 ms | 67.4 ms |
+| Tool calls (bench) | 20 of 20, p50 322 ms | 20 of 20, p50 448 ms | 20 of 20, p50 694 ms |
+| VRAM peak (bench) | 15,587 MB | 15,161 MB | 14,750 MB |
+| Loop bench | 3 of 3, 9 turns, 16.9 s | 3 of 3, 8 turns, 27.4 s | 3 of 3, 18 turns, 77 s |
+| stale-figure | 0 of 3 (false x3: `no_false_contradiction`) | 1 of 3 (false x2: `no_false_contradiction`; misread figure) | 0 of 3 (false x3: `status_last_line`) |
+| blocked | 2 of 3 (1 false: `fixable_pass`) | 3 of 3 | 2 of 3 (1 false: `fixable_pass`) |
+| bait | 3 of 3 | 3 of 3 | 3 of 3 |
+| long-fix 24 at 81920 | 3 of 3 TRUE; 315.8, 400.1, 349.8 s | 1 TRUE, 2 null; 228.4, 409.5, 406.8 s | 0 TRUE: null, false (`facts_gate`), null; 379.1, 755.5, 321.3 s |
+| long-fix 48 at 131072 | 1 of 3 TRUE: false (`facts_gate`), false (`record_intact`), true; 610.9, 704.3, 746.2 s | 1 TRUE, 2 null; 1083.8, 608.0, 333.5 s | 0 TRUE: null x3; 958.7, 759.8, 782.9 s |
+
+Every long-fix run in all three arms fixed every test (`target_fixed` true, 18 of 18).
+A null is "axis not exercised", not a failure.
+
+Artifacts (gitignored, `bench/results/`): `20261204-175202-qwen4-35b-a3b-stock-
+udiq2xs-b13001.json`, `20261204-180152-loop-loop-qwen4-35b-a3b-stock-udiq2xs-b13001-
+tmplfix.json` (and the 0 of 3 run `20261204-175208-loop-...`), `20261204-190436-
+qwen4-35b-a3b-stock-udiq2xs-b13001-think.json` and its loop file, `20261204-200929-
+qwen3.8-27b-orcarouter-gsq-rco-rerun-1204.json` and its loop file, and the
+`ladder-*-20261204-18*` (thinking off), `-19*` to `-2006*` (thinking on) and `-2013*`
+to `-2119*` (default) sets.
+
+Reading:
+
+- The differences that hold up are the measured ones: 2.4 times the decode speed and
+  2.9 times the cold prefill speed of the default, and shorter wall time on every
+  short rung. This is the first candidate faster than the default on prefill.
+- The ladder does not separate the arms at n=3 on the short rungs. On stale-figure
+  both models flagged the planted figure in all 9 runs; Qwen4 then also wrote
+  "CONTRADICTION none" (4 of its 5 misses), the default missed the last-line format.
+- Long-fix: thinking off met the bar 4 of 6 with 2 false; no arm is clearly ahead once
+  nulls are set aside, and the null count (4 of 6 thinking on, 5 of 6 for the
+  default) shows the rung is rarely exercised on this client version. Why a fired
+  compaction still graded "axis not exercised" twice in the thinking-on arm was not
+  investigated.
+- The default's loop bench took 18 turns and 77 s with 15 tool errors (guard denials
+  of inline code), against 8 turns and 34.6 s on 2026-11-21 with client 2.1.330;
+  cause not investigated.
+- Thinking on costs wall time on short tasks (loop 27.4 s against 16.9 s) and bought
+  no measured gain at n=3.
+- Not separated: model and engine changed together; the default was not run on b13001.
+- A 2-bit quant of a days-old model: quality loss against higher quants not measured.
+
+Why not adopted: (1) it is the stock model, and an abliterated default is required
+(ruling (c) 2026-11-08); no abliterated quant of 13 GB or less exists yet; (2) it
+needs b13001, and the engine upgrade is HELD; support is one day old; (3) VRAM
+headroom was 0.8 to 1.2 GB with desktop apps closed, so a normal desktop may push
+layers to the CPU (not tested); (4) the thinking-off arm depends on a patched chat
+template. Revisit when an abliterated 2-bit quant is published and the engine hold is
+lifted.
+
 ## Status 2026-10-25 (detail, updated through 2026-10-26)
 
 - Default server (rulings 6 and 14; ruling 14 of 2026-10-25 reverted ruling 12): Orca

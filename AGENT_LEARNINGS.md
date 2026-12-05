@@ -197,3 +197,16 @@
   re-uploaded in the merged layout mid-test. Check repo `lastModified` before each stage.
 - **Better:** test an unpinned engine from a folder outside the repo with a direct start
   line and the repo's stop script; rerun the default the same day on the same client.
+
+## 2026-12-04 - Qwen4-35B-A3B stock test (side engine b13001)
+- **Mistake:** started the candidate while the operator's "do not start until apps are
+  closed" message was in flight -> read pending messages before any server start.
+- **Mistake:** ran the loop bench with `--reasoning off` on a new template without one
+  client-shaped request first; 0 of 3 on a template raise -> send one request with the
+  client's reasoning effort before a harness, and read the server log on any 500.
+- **Avoid:** comparing a candidate with the default's figures from an older client
+  version; the default's loop moved from 34.6 s to 77 s between 2.1.330 and 2.1.337.
+- **Better:** queue the arms as chained scripts that wait on a marker line in the
+  previous arm's log, each writing its own output file; three arms ran unattended.
+- **Better:** test a thinking model in both modes; one arm matching the default's
+  settings and one with the vendor's settings.

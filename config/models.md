@@ -102,6 +102,16 @@ b11868 cannot load it; it ran on the official b12602 prebuilt kept outside the r
 3 of 3 in 85.1 s; short ladder rungs 9 of 9, long-fix bar 0 of 6 with every test fixed.
 Full table and reasons: ROADMAP "Model test 3 results".
 
+Tested 2026-12-04 (operator request): Qwen4-35B-A3B STOCK, unsloth/Qwen4-35B-A3B-GGUF
+UD-IQ2_XS (two shards, 12.95 GB core plus 11.52 GB embedding table read from disk;
+sha256 equal to the LFS hashes, revision `85a51187`; 35B MoE, 3B active, Apache-2.0).
+NOT ADOPTED and not in the manifest: it is not abliterated, and the pinned b11868
+cannot load it (ran on the official b13001 prebuilt kept outside the repo). At 131072
+with `-ctk q4_0 -ctv q4_0` it sits fully on the GPU: 117.97 tok/s decode, 4,062 ms
+prefill at 20K, tools 20 of 20, VRAM peak 15,587 MB, loop 3 of 3 in 16.9 s (thinking
+off, patched template). No quant of the OBLITERATED edit fits the card yet. Full table
+and reasons: ROADMAP "Model test 4 results".
+
 | Model | HF repo | Quant | Size | Fits all-GPU? | Decode tok/s | Prefill 20K ms | Ctx target | Status | Local file |
 |---|---|---|---|---|---|---|---|---|---|
 | Qwen3.6-35B-A3B | unsloth/Qwen3.6-35B-A3B-GGUF | UD-IQ3_XXS | 13.2 GB | no, measured: `--fit` keeps 41/41 layers on GPU but moves part of 2 layers' experts to CPU (~535 MiB) at 131072 ctx with `--no-mmproj` and q8_0 KV | 134.0 | 5,351 | 131072 | benched (default until ruling 6; fallback) | - |

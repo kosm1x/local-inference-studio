@@ -490,29 +490,33 @@ def serve_checks(root, check):
             want(rc == 0 and has == tpl, f'serve -PrintArgs: the template must '
                  f'{"" if tpl else "not "}apply under models\\{d}', rc, out)
 
-    # KV and MTP rules (ruling 2026-11-08 22:27): q4_0 KV for the default and the
-    # fallback file, q8_0 for any other -Model; MTP for the fallback only, at -Ctx 65536
+    # KV and MTP rules (ruling 2026-11-08 22:27): q4_0 KV for the OrcaRouter file (the
+    # default until the Qwen4 trial of 2026-12-05) and the fallback file, q8_0 for any
+    # other -Model; MTP for the fallback only, at -Ctx 65536
     with open(os.path.join(root, 'scripts', 'serve.ps1'), encoding='utf-8') as f:
         src = f.read()
     dflt = re.search(r"\[string\]\$Model\s*=\s*'([^']+)'", src)
     fb = re.search(r"\$fallbackModel\s*=\s*\[IO\.Path\]::GetFullPath\('([^']+)'", src)
-    check(bool(dflt and fb) and dflt.group(1) != fb.group(1),
-          f'serve.ps1: -Model default {dflt and dflt.group(1)} and $fallbackModel '
-          f'{fb and fb.group(1)} must both exist and differ')
-    if dflt and fb:
+    orca = re.search(r"\$orcaModel\s*=\s*\[IO\.Path\]::GetFullPath\('([^']+)'", src)
+    check(bool(dflt and fb and orca) and len({dflt and dflt.group(1), fb and fb.group(1),
+                                               orca and orca.group(1)}) == 3,
+          f'serve.ps1: -Model default {dflt and dflt.group(1)}, $orcaModel '
+          f'{orca and orca.group(1)} and $fallbackModel {fb and fb.group(1)} must exist and differ')
+    if dflt and fb and orca:
         with tempfile.TemporaryDirectory() as tmp:
             t = serve_tree(tmp, root)
             os.makedirs(os.path.join(t, 'config', 'chat-templates'))
             open(os.path.join(t, 'config', 'chat-templates', 'qwen3.8-27b.jinja'), 'w').close()
             other = 'models\\qwen3.8-27b-uncensored\\Qwen3.8-27B-Uncensored-IQ2_XXS.gguf'
-            for p in (dflt.group(1), fb.group(1), other):
+            for p in (orca.group(1), fb.group(1), other):
                 os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
                 open(os.path.join(t, p), 'w').close()
             mtp = ' --spec-type draft-mtp --spec-draft-n-max 2'
             fbm = ['-Model', fb.group(1)]
+            om = ['-Model', orca.group(1)]
             for what, extra, kv, has_mtp, need in (
-                    ('default at -Ctx 65536', ['-Ctx', '65536'], 'q4_0', False, ''),
-                    ('default at the default -Ctx', [], 'q4_0', False, ''),
+                    ('OrcaRouter at -Ctx 65536', om + ['-Ctx', '65536'], 'q4_0', False, ''),
+                    ('OrcaRouter at the default -Ctx', om, 'q4_0', False, ''),
                     ('fallback at -Ctx 65536', fbm + ['-Ctx', '65536'], 'q4_0', True, ''),
                     ('fallback at the default -Ctx', fbm, 'q4_0', False, ''),
                     ('fallback at -Ctx 65536 -NoMtp', fbm + ['-Ctx', '65536', '-NoMtp'], 'q4_0', False, ''),
@@ -530,30 +534,37 @@ def serve_checks(root, check):
                      f'serve -PrintArgs, {what}: want {kv} KV and {"" if has_mtp else "no "}MTP'
                      f'{" and " + repr(need) if need else ""}', rc, out)
 
-    # The default and fallback launch lines, whole (the Qwen4 preparation of 2026-12-05
-    # must not change them)
-    if dflt and fb:
+    # The launch lines, whole: the no-argument default (the Qwen4 trial of 2026-12-05:
+    # stock shard 1 from bin\b13001 with the qwen4 template) and, with -Model and no
+    # -BinDir, the OrcaRouter and fallback lines exactly as before the trial
+    if dflt and fb and orca:
         with tempfile.TemporaryDirectory() as tmp:
             t = serve_tree(tmp, root)
             os.makedirs(os.path.join(t, 'config', 'chat-templates'))
-            open(os.path.join(t, 'config', 'chat-templates', 'qwen3.8-27b.jinja'), 'w').close()
-            for p in (dflt.group(1), fb.group(1)):
+            for n in ('qwen3.8-27b.jinja', 'qwen4-35b-a3b.jinja'):
+                open(os.path.join(t, 'config', 'chat-templates', n), 'w').close()
+            os.makedirs(os.path.join(t, 'bin', 'b13001'))
+            open(os.path.join(t, 'bin', 'b13001', 'llama-server.exe'), 'w').close()
+            for p in (dflt.group(1), orca.group(1), fb.group(1)):
                 os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
                 open(os.path.join(t, p), 'w').close()
-            for what, model, extra, tail in (
-                    ('default', dflt.group(1), [], ''),
-                    ('fallback', fb.group(1), ['-Model', fb.group(1)], ''),
+            old_exe = os.path.join(t, 'scripts', '..', 'bin', 'llama-server.exe')
+            for what, model, extra, tail, exe, tpl in (
+                    ('no-argument default (Qwen4 trial)', dflt.group(1), [], '',
+                     os.path.join(t, 'bin', 'b13001', 'llama-server.exe'), 'qwen4-35b-a3b.jinja'),
+                    ('OrcaRouter (default before the trial)', orca.group(1),
+                     ['-Model', orca.group(1)], '', old_exe, 'qwen3.8-27b.jinja'),
+                    ('fallback', fb.group(1), ['-Model', fb.group(1)], '', old_exe, 'qwen3.8-27b.jinja'),
                     ('fallback at -Ctx 65536', fb.group(1), ['-Model', fb.group(1), '-Ctx', '65536'],
-                     ' --spec-type draft-mtp --spec-draft-n-max 2')):
+                     ' --spec-type draft-mtp --spec-draft-n-max 2', old_exe, 'qwen3.8-27b.jinja')):
                 port = free_port()
                 ctx = '65536' if '65536' in extra else '131072'
-                exe = os.path.join(t, 'scripts', '..', 'bin', 'llama-server.exe')
                 want_line = (
                     f'{exe} -m {os.path.join(t, model)} -c {ctx} -fa on -ctk q4_0 -ctv q4_0 -np 1 '
                     '--alias local --temp 0.6 --top-p 0.95 --top-k 20 --reasoning-format auto '
                     f'--reasoning off --api-key-file {os.path.join(t, "logs", "api-key")} --no-webui '
                     f'--metrics --host 127.0.0.1 --port {port} --no-mmproj --chat-template-file '
-                    f'{os.path.join(t, "config", "chat-templates", "qwen3.8-27b.jinja")}{tail}')
+                    f'{os.path.join(t, "config", "chat-templates", tpl)}{tail}')
                 rc, out = pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(port),
                                     *extra, '-PrintArgs')
                 want(rc == 0 and out.strip() == want_line,
@@ -579,26 +590,36 @@ def serve_checks(root, check):
         os.makedirs(os.path.join(t, 'config', 'chat-templates'))
         for n in ('qwen3.8-27b.jinja', 'qwen4-35b-a3b.jinja', 'other.jinja'):
             open(os.path.join(t, 'config', 'chat-templates', n), 'w').close()
+        os.makedirs(os.path.join(t, 'bin', 'b13001'))
+        open(os.path.join(t, 'bin', 'b13001', 'llama-server.exe'), 'w').close()
         for p in (q4, q4b, q4file):
             os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
             open(os.path.join(t, p), 'w').close()
         mtp = ' --spec-type draft-mtp --spec-draft-n-max 2'
-        for what, extra, kv, tpl in (
-                ('stock shard 1', ['-Model', q4], 'q4_0', 'qwen4-35b-a3b.jinja'),
+        # The -BinDir default (trial of 2026-12-05): Qwen4 runs from bin\b13001 unless
+        # -BinDir is passed; any other model from bin\ as before
+        exe4 = os.path.join(t, 'bin', 'b13001', 'llama-server.exe')
+        exe0 = os.path.join(t, 'scripts', '..', 'bin', 'llama-server.exe')
+        for what, extra, kv, tpl, exe in (
+                ('stock shard 1', ['-Model', q4], 'q4_0', 'qwen4-35b-a3b.jinja', exe4),
                 ('stock shard 1 at -Ctx 65536', ['-Model', q4, '-Ctx', '65536'], 'q4_0',
-                 'qwen4-35b-a3b.jinja'),
-                ('another qwen4-35b-a3b* folder', ['-Model', q4b], 'q4_0', 'qwen4-35b-a3b.jinja'),
-                ('-KvType q8_0', ['-Model', q4, '-KvType', 'q8_0'], 'q8_0', 'qwen4-35b-a3b.jinja'),
+                 'qwen4-35b-a3b.jinja', exe4),
+                ('another qwen4-35b-a3b* folder', ['-Model', q4b], 'q4_0', 'qwen4-35b-a3b.jinja', exe4),
+                ('-KvType q8_0', ['-Model', q4, '-KvType', 'q8_0'], 'q8_0', 'qwen4-35b-a3b.jinja', exe4),
                 ('an explicit template', ['-Model', q4, '-ChatTemplateFile',
-                                          'config\\chat-templates\\other.jinja'], 'q4_0', 'other.jinja'),
-                ('a file named qwen4 outside such a folder', ['-Model', q4file], 'q8_0', None)):
+                                          'config\\chat-templates\\other.jinja'], 'q4_0', 'other.jinja',
+                 exe4),
+                ('-BinDir bin', ['-Model', q4, '-BinDir', 'bin'], 'q4_0', 'qwen4-35b-a3b.jinja',
+                 os.path.join(t, 'bin', 'llama-server.exe')),
+                ('a file named qwen4 outside such a folder', ['-Model', q4file], 'q8_0', None, exe0)):
             rc, out = pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(free_port()),
                                 *extra, '-PrintArgs')
             line = next((ln for ln in out.splitlines() if 'llama-server.exe -m ' in ln), '')
             has_tpl = (line.count('--chat-template-file ') == 1 and line.endswith(tpl)) if tpl \
                 else '--chat-template-file' not in line
-            want(rc == 0 and f' -ctk {kv} -ctv {kv} ' in line and has_tpl and mtp not in line,
-                 f'serve -PrintArgs, Qwen4 {what}: want {kv} KV, template {tpl}, no MTP', rc, out)
+            want(rc == 0 and f' -ctk {kv} -ctv {kv} ' in line and has_tpl and mtp not in line
+                 and line.startswith(exe + ' -m '),
+                 f'serve -PrintArgs, Qwen4 {what}: want {kv} KV, template {tpl}, no MTP, {exe}', rc, out)
 
     # Qwen4 needs llama.cpp b13001+: an older or unknown release refuses before the model
     # hash; -BinDir serves from a b13001 folder beside bin\, which is still checked
@@ -614,20 +635,26 @@ def serve_checks(root, check):
     def serve4(t, *extra):
         return pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(free_port()),
                          '-Model', q4, '-ModelManifest', 'models/test-manifest.json', *extra)
-    # an unpinned tag runs on an unpinned exe here: on a pinned one it refuses (W2, below)
+    # an unpinned tag runs on an unpinned exe here: on a pinned one it refuses (W2, below).
+    # Since the trial of 2026-12-05 Qwen4 reaches bin\ only with -BinDir bin.
     for what, tag, rels in (('tag b11868', 'b11868', ('b11868',)),
                             ('no tag, exe pinned for b11868', None, ('b11868',)),
                             ('tag test-stub', 'test-stub', ()), ('tag b13000', 'b13000', ())):
         with tempfile.TemporaryDirectory() as tmp:
             t = qwen4_tree(tmp, tag, pin_releases=rels)
-            rc, out = serve4(t, '-VerifyOnly')
+            rc, out = serve4(t, '-VerifyOnly', '-BinDir', 'bin')
             rel = tag or 'b11868'
             want(rc != 0 and 'needs llama.cpp b13001 or later' in out and f'release {rel}.' in out
                  and 'model sha256' not in out and 'no entry for' not in out,
-                 f'serve -VerifyOnly, Qwen4 on {what}: must refuse before the model check', rc, out)
+                 f'serve -VerifyOnly -BinDir bin, Qwen4 on {what}: must refuse before the model '
+                 'check', rc, out)
             rc, out = serve(t, '-VerifyOnly')
             want(rc == 0 and 'b13001' not in out,
                  f'serve -VerifyOnly, another model on {what}: no engine refusal', rc, out)
+            rc, out = serve4(t, '-VerifyOnly')
+            want(rc != 0 and 'llama-server.exe not found in ' + os.path.join(t, 'bin', 'b13001') in out,
+                 f'serve -VerifyOnly, Qwen4 without -BinDir on {what}: must look in bin\\b13001 only',
+                 rc, out)
     with tempfile.TemporaryDirectory() as tmp:
         t = qwen4_tree(tmp, 'b11868', pin_releases=('b11868', 'b13001'))
         alt = os.path.join(t, 'bin', 'b13001')
@@ -641,19 +668,24 @@ def serve_checks(root, check):
         want(rc == 0 and 'binaries match the b13001 pins' in out and 'WARNING no entry for' in out,
              'serve -VerifyOnly -BinDir bin\\b13001, Qwen4: must pass on b13001', rc, out)
         rc, out = serve4(t, '-VerifyOnly')
+        want(rc == 0 and 'binaries match the b13001 pins' in out,
+             'serve -VerifyOnly, Qwen4 without -BinDir: must default to bin\\b13001 and pass', rc, out)
+        rc, out = serve4(t, '-VerifyOnly', '-BinDir', 'bin')
         want(rc != 0 and 'needs llama.cpp b13001 or later' in out,
-             'serve -VerifyOnly, Qwen4 without -BinDir: bin\\ is b11868, must refuse', rc, out)
+             'serve -VerifyOnly -BinDir bin, Qwen4: bin\\ is b11868, must refuse', rc, out)
         rc, out = serve(t, '-VerifyOnly')
         want(rc == 0 and 'binaries match the b11868 pins' in out,
              'serve -VerifyOnly, no -BinDir: bin\\ must still be checked', rc, out)
-        rc, out = serve4(t, '-PrintArgs', '-BinDir', 'bin\\b13001')
-        want(rc == 0 and out.startswith(os.path.join(alt, 'llama-server.exe') + ' -m '),
-             'serve -PrintArgs -BinDir: the exe must come from that folder', rc, out)
+        for extra in (('-BinDir', 'bin\\b13001'), ()):
+            rc, out = serve4(t, '-PrintArgs', *extra)
+            want(rc == 0 and out.startswith(os.path.join(alt, 'llama-server.exe') + ' -m '),
+                 f'serve -PrintArgs {extra}, Qwen4: the exe must come from bin\\b13001', rc, out)
         with open(os.path.join(alt, 'llama-server-impl.dll'), 'ab') as f:
             f.write(b'x')
-        rc, out = serve4(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
-        want(rc != 0 and 'llama-server-impl.dll sha256' in out and 'pinned for b13001' in out,
-             'serve -VerifyOnly -BinDir: a b13001 dll mismatch must refuse', rc, out)
+        for extra in (('-BinDir', 'bin\\b13001'), ()):
+            rc, out = serve4(t, '-VerifyOnly', *extra)
+            want(rc != 0 and 'llama-server-impl.dll sha256' in out and 'pinned for b13001' in out,
+                 f'serve -VerifyOnly {extra}, Qwen4: a b13001 dll mismatch must refuse', rc, out)
         rc, out = serve4(t, '-PrintArgs', '-BinDir', 'bin\\nowhere')
         want(rc != 0 and 'llama-server.exe not found in' in out and 'nowhere' in out,
              'serve -BinDir: a folder without llama-server.exe must throw', rc, out)
@@ -662,7 +694,8 @@ def serve_checks(root, check):
     # b99999 on b11868 binaries must not let Qwen4 start on b11868)
     with tempfile.TemporaryDirectory() as tmp:
         t = qwen4_tree(tmp, 'b99999')
-        for what, run in (('Qwen4', serve4), ('another model', serve)):
+        for what, run in (('Qwen4 -BinDir bin', lambda t, *a: serve4(t, *a, '-BinDir', 'bin')),
+                          ('another model', serve)):
             rc, out = run(t, '-VerifyOnly')
             want(rc != 0 and 'says release b99999' in out and 'pinned for b11868' in out
                  and 'tag and binary disagree' in out,
@@ -683,6 +716,10 @@ def serve_checks(root, check):
             want(rc != 0 and 'no llama-server.exe pin for release b99999' in out
                  and '-BinDir takes pinned releases only' in out,
                  f'serve -VerifyOnly -BinDir, {what}: an unpinned release must refuse', rc, out)
+        rc, out = serve4(t, '-VerifyOnly')  # the defaulted bin\b13001 is just as strict
+        want(rc != 0 and 'no llama-server.exe pin for release b99999' in out
+             and '-BinDir takes pinned releases only' in out,
+             'serve -VerifyOnly, Qwen4 without -BinDir: an unpinned bin\\b13001 must refuse', rc, out)
         os.remove(os.path.join(alt, 'llama-release.txt'))
         rc, out = serve(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
         want(rc != 0 and 'matches no release pinned' in out
@@ -731,6 +768,8 @@ def main():
             check(lines[:2] == [e['revision'], e['sha256']], f'{tag}: manifest differs from hf download metadata')
     defaults = [e for e in entries if e.get('default')]
     check(len(defaults) == 1, f'expected exactly one default entry, got {len(defaults)}')
+    check(any(e['path'] == 'models/qwen3.8-27b-uncensored/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf'
+              for e in entries), 'the OrcaRouter file (rollback target of the Qwen4 trial) must stay listed')
     serve = open(os.path.join(root, 'scripts', 'serve.ps1'), encoding='utf-8').read()
     m = re.search(r"\[string\]\$Model\s*=\s*'([^']+)'", serve)
     dm = re.search(r"\$defaultModel\s*=\s*\[IO\.Path\]::GetFullPath\('([^']+)'", serve)

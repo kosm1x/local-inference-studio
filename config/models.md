@@ -14,8 +14,18 @@ after one discarded warm-up) and
 `bench/summary-2026-10-24.md`. Unbenched rows are the weights-only estimate.
 "lastModified" is the repo's, not the file's.
 
-Default (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md; the
-`scripts/serve.ps1` defaults and the logon task from that commit): Qwen3.8-27B
+Trial default since 2026-12-05 (operator order that day, for a few days; ROADMAP
+"Switching the default to Qwen4", "Trial switch"): the STOCK Qwen4-35B-A3B UD-IQ2_XS
+file (tested 2026-12-04, below), shard 1
+`models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`, on
+llama.cpp b13001 from `bin\b13001`, ctx 131072, KV q4_0, chat template
+`config/chat-templates/qwen4-35b-a3b.jinja`, no MTP, server thinking off. It is NOT
+abliterated; the order overrides ruling (c) of 2026-11-08 for the trial only. Roll
+back: revert the trial commit and restart; the ruled default below is unchanged when
+passed as `-Model`.
+
+Ruled default (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md; the
+`scripts/serve.ps1` defaults and the logon task until the trial): Qwen3.8-27B
 OrcaRouter GSQ-RCO IQ3_XXS v2.1 (RentedNoodle), local file
 `models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf`, ctx
 131072, KV q4_0, chat template `config/chat-templates/qwen3.8-27b.jinja` (`serve.ps1`
@@ -53,12 +63,12 @@ and, unless `-LisFull`, the lean set (7 tools, no MCP, one-model policy; ruling 
 saves about 9,172 prompt tokens against `-LisFull` in the same cwd, 9,560 before the
 2026-10-25 policy block, measured before the loop guards (+101 tokens), while absolute
 sizes vary by a few hundred tokens with the cwd path). KV rule: `serve.ps1` uses
-q4_0 only for this file, the default and any file in a folder `models/qwen4-35b-a3b*`,
-and q8_0 for any other `-Model` (the KV those rows were benched with) unless `-KvType`
-is passed.
+q4_0 only for this file, the ruled default and any file in a folder
+`models/qwen4-35b-a3b*` (the trial default included), and q8_0 for any other
+`-Model` (the KV those rows were benched with) unless `-KvType` is passed.
 
 Pins: `models/manifest.json` holds each local file's HF repo, revision (commit), byte
-size and SHA256; for the default file, revision
+size and SHA256; for the ruled default file, revision
 `2113bb22c43635fcdaad4b728c914db4c2ec1d3b` and SHA256
 `ab955b5083d9cdf0bf55c37acdcae359b78756c4544d97960c23d8fca98feb9b`; for the fallback,
 revision `34e7cb013d66af05f668fe8a37087585de2e85f0` and SHA256
@@ -108,7 +118,8 @@ UD-IQ2_XS (two shards, 12.95 GB core plus 11.52 GB embedding table read from dis
 sha256 equal to the LFS hashes, revision `85a51187`; 35B MoE, 3B active, Apache-2.0).
 NOT ADOPTED: it is not abliterated, and the pinned b11868 cannot load it (ran on the
 official b13001 prebuilt kept outside the repo). In the manifest since 2026-12-05 with
-`"default": false`; a switch is prepared, not done (ROADMAP "Switching the default to
+`"default": false`; the same day it became the TRIAL default by operator order
+(`"default": true`, served from `bin\b13001`; ROADMAP "Switching the default to
 Qwen4"). At 131072
 with `-ctk q4_0 -ctv q4_0` it sits fully on the GPU: 117.97 tok/s decode, 4,062 ms
 prefill at 20K, tools 20 of 20, VRAM peak 15,587 MB, loop 3 of 3 in 16.9 s (thinking

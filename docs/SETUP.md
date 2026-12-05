@@ -3,7 +3,9 @@
 This guide takes a Windows 11 PC with an NVIDIA GPU from nothing to Claude Code
 running against a local `llama-server` with the default model (RentedNoodle
 Qwen3.8-27B OrcaRouter GSQ-RCO IQ3_XXS v2.1 since 2026-11-08; the fallback, the
-default until then, is Orca Qwen3.8-27B-Uncensored IQ3_XXS). It uses
+default until then, is Orca Qwen3.8-27B-Uncensored IQ3_XXS). Since 2026-12-05 the
+`serve.ps1` default is a TRIAL of the stock, NOT abliterated Qwen4-35B-A3B UD-IQ2_XS on
+llama.cpp b13001 (step 4). It uses
 `Z:\repos\kosm1x\local-inference-studio` as the repo path. If you clone somewhere else,
 replace that path everywhere.
 
@@ -16,7 +18,8 @@ otherwise. Items marked UNVERIFIED were not checked on the reference machine.
   machine: RTX 4070 Ti SUPER 16 GB, driver 617.42; smaller cards are UNVERIFIED).
 - About 11 GB for the default model (10,382,717,184 B) and 12 GB more for the fallback
   (about 15 GB of disk measured with the fallback as the default), and 1.3 GB for
-  `bin\` (measured).
+  `bin\` (measured). The trial default (step 4) adds 24.5 GB for its two shards and
+  1.5 GB for `bin\b13001` (measured with `du`).
 - PowerShell 7, Git, Node.js, the Claude Code CLI, and a Hugging Face account for the
   gated fallback model only (the default's repo is ungated).
 
@@ -102,7 +105,34 @@ and the menu labels may differ by driver version (both UNVERIFIED).
 
 ## 4. Get the default model
 
-The default (since 2026-11-08 22:27, the Model test 2 ruling in `docs\ROADMAP.md`) is
+Trial default since 2026-12-05 (operator order that day, for a few days): the two
+shards of the STOCK `unsloth/Qwen4-35B-A3B-GGUF` UD-IQ2_XS, revision `85a51187`, in
+`models\qwen4-35b-a3b\UD-IQ2_XS\` (sizes and SHA256 in `models\manifest.json`), run by
+llama.cpp b13001 from `bin\b13001`. The stock file is NOT abliterated; the order
+overrides ruling (c) of 2026-11-08 for the trial only. No script downloads the shards.
+Install the engine beside the pinned one (`bin\` keeps b11868):
+
+```powershell
+pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001
+```
+
+Fetch the two shards (how this machine got them; curl resumes with `-C -`), then check
+them with `pwsh scripts\install.ps1 -VerifyModels`:
+
+```powershell
+$u = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_XS'
+$d = 'models\qwen4-35b-a3b\UD-IQ2_XS'; mkdir $d -Force
+'00001','00002' | % { $f = "Qwen4-35B-A3B-UD-IQ2_XS-$_-of-00002.gguf"; curl.exe -L --fail -C - -o "$d\$f" "$u/$f" }
+```
+
+Without shard 1 or `bin\b13001`, `serve.ps1` with no `-Model` throws before it logs
+anything; `serve.ps1` does not check shard 2, so without it the server fails at load
+and the restart loop gives up after 5 tries. Serve the
+ruled default below with `-Model` (step 9). Roll back the trial: revert its commit and
+restart (`docs\ROADMAP.md`, "Switching the default to Qwen4", "Trial switch").
+
+The ruled default (since 2026-11-08 22:27, the Model test 2 ruling in
+`docs\ROADMAP.md`) is
 `Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf` from the Hugging Face repo
 `RentedNoodle/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-Uncensored` (Apache-2.0, not
 gated), 10,382,717,184 bytes. No script downloads it. Install the `hf` CLI; it needs
@@ -399,7 +429,9 @@ machine). The log is appended, renamed to `.1` past 50 MB, and each run ends wit
 Free VRAM: before each start and each restart serve.ps1 logs `serve.ps1: vram free: <N>
 MiB` (nvidia-smi `memory.free`, one value per GPU), or `serve.ps1: vram free:
 unavailable` when nvidia-smi is missing, fails or hangs past 10 s; the start goes on
-either way. The default model fills nearly the whole card (14,301 to 14,736 of 16,376
+either way. The trial default (step 4) fills it further (bench VRAM peak 15,587 MB in
+Model test 4, desktop apps closed; with them open the fit is UNVERIFIED). The ruled
+default fills nearly the whole card (14,301 to 14,736 of 16,376
 MiB in use idle after load across two starts on 2026-11-08, nvidia-smi read in the
 session; bench VRAM peak 14,465 MB the same night; the fallback left 858 MiB of
 16,376 free with it loaded in the resilience audit of 2026-10-30; about 1 GB free with
@@ -1758,25 +1790,27 @@ find the necessary environment variables to replace the Node version"). Drop
 
 `serve.ps1` parameters: `-Model`, `-Ctx`, `-Port`, `-NCpuMoe`, `-KvType`, `-Alias`,
 `-ChatTemplateFile`, `-WithMmproj`, `-ExtraArgs`, `-ExtraArgLine`, `-LogFile`, `-BinDir`
-(the folder llama-server.exe runs from, relative to the repo root; default `bin`).
+(the folder llama-server.exe runs from, relative to the repo root; default `bin`, and
+`bin\b13001` for a Qwen4 model, below).
 
 - `-Model` is a local `.gguf` path (relative to the repo root) or a Hugging Face
   `repo:quant`, which `llama-server -hf` downloads on first run.
-- KV rule: q4_0 only for the default and fallback files and any file in a folder
-  `models\qwen4-35b-a3b*`, q8_0 for any other `-Model`, unless you pass `-KvType`. MTP
-  rule: only the fallback gets MTP, at `-Ctx 65536` or below.
-- Qwen4 rule (prepared, not the default; ROADMAP "Switching the default to Qwen4"): a
-  file in a folder `models\qwen4-35b-a3b*` gets
-  `config\chat-templates\qwen4-35b-a3b.jinja` and needs llama.cpp b13001 or later;
-  `serve.ps1` refuses an older release, so pass `-BinDir bin\b13001` after running,
-  from the repo root,
-  `pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001`.
+- KV rule: q4_0 only for the ruled default (OrcaRouter) and fallback files and any file
+  in a folder `models\qwen4-35b-a3b*` (the trial default included), q8_0 for any other
+  `-Model`, unless you pass `-KvType`. MTP rule: only the fallback gets MTP, at
+  `-Ctx 65536` or below.
+- Qwen4 rule (the trial default since 2026-12-05, step 4; ROADMAP "Switching the
+  default to Qwen4"): a file in a folder `models\qwen4-35b-a3b*` gets
+  `config\chat-templates\qwen4-35b-a3b.jinja` and needs llama.cpp b13001 or later.
+  Without `-BinDir` it runs from `bin\b13001`, installed from the repo root with
+  `pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001`;
+  `-BinDir bin` forces the pinned b11868, which `serve.ps1` then refuses.
   Any folder under `models\` whose name starts with `qwen4-35b-a3b` matches, a `.bak`
   copy such as `models\qwen4-35b-a3b.bak\` included.
 - Template rule: the Saluki, ISTA GSQ-RCO and Orca Uncensored GGUFs need
   `config\chat-templates\qwen3.8-27b.jinja`, or Claude Code gets HTTP 500 "System
-  message must be at the beginning."; the default gets it too, and its own embedded
-  template is untested. Only files under
+  message must be at the beginning."; the ruled default gets it too, and its own
+  embedded template is untested. Only files under
   `models\qwen3.8-27b-uncensored` and `models\qwen3.8-27b-gsq-rco` get it on their own;
   pass it for the others.
 
@@ -1788,8 +1822,17 @@ pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\stop.ps1
 pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\serve.ps1 -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf -LogFile logs\llama-server.log
 ```
 
+The ruled default (OrcaRouter) during the Qwen4 trial, the same way:
+
+```powershell
+pwsh scripts\stop.ps1
+pwsh scripts\serve.ps1 -LogFile logs\llama-server.log `
+  -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf
+```
+
 The scheduled task's arguments stay as they are (no `-Model`), so the task, the
-watchdog's restarts and the next logon start the default again. Other models:
+watchdog's restarts and the next logon start the default (the trial file) again. Other
+models:
 
 ```powershell
 pwsh scripts\stop.ps1
@@ -1818,7 +1861,9 @@ serves, edit the `param()` defaults in `scripts\serve.ps1`, or add parameters to
 `-Argument` string in `register-task.ps1` and re-run it. If you change the `-Model`
 default, also update `$defaultModel` in `serve.ps1`, or the KV rule falls back to q8_0,
 and the `default` flag in `models\manifest.json` (`install_verify_test.py` checks that
-it names the `-Model` default).
+it names the `-Model` default). The Qwen4 trial of 2026-12-05 did exactly that, plus
+`$orcaModel` (the OrcaRouter file keeps q4_0 KV) and the `bin\b13001` default for
+Qwen4; nothing was re-registered.
 
 ## 10. Benchmarks
 

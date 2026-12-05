@@ -49,7 +49,29 @@ installed, Qwen3.6-35B-A3B UD-IQ3_XXS serves `/v1/messages` with tool_use
 (bench matrix and agentic-loop comparison) done 2026-10-24; the default model is
 ruled (below).
 
-## Default model (ruled 2026-11-08 22:27, Model test 2; before it rulings 6 and 14)
+## Default model (trial since 2026-12-05; ruled 2026-11-08 22:27, Model test 2)
+
+Trial default since 2026-12-05, ordered by the operator that day for a few days: the
+STOCK Qwen4-35B-A3B UD-IQ2_XS (unsloth, two shards). `serve.ps1` with no `-Model`, as
+the logon task, the watchdog and `claude-local.ps1 -LisStartServer` run it, serves
+shard 1, `models/qwen4-35b-a3b/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`,
+with llama.cpp b13001 from `bin\b13001` at 131072 with q4_0 KV,
+`config/chat-templates/qwen4-35b-a3b.jinja`, no MTP and server thinking off. The stock
+file is NOT abliterated (it refused 10 of 12 prompts on the Model test 5 refusal list);
+the order overrides ruling (c) of 2026-11-08 for the trial only. Measurements:
+docs/ROADMAP.md "Model test 4 results"; the switch: "Switching the default to Qwen4".
+The ruled default below keeps its launch line when passed as `-Model` (b11868 from
+`bin\`), from a console with the server log on:
+
+```powershell
+pwsh scripts\stop.ps1
+pwsh scripts\serve.ps1 -LogFile logs\llama-server.log `
+  -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf
+```
+
+Roll back the trial: revert its commit, then `pwsh scripts\stop.ps1` and
+`Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server`. `bin\` still holds
+b11868 and the manifest still lists the OrcaRouter file, so nothing is downloaded.
 
 | Model | Local file | Ctx | KV | Chat template | MTP | Decode tok/s | Loop (Phase 3d) |
 |---|---|---|---|---|---|---|---|
@@ -103,12 +125,17 @@ Numbers: [config/models.md](config/models.md),
 
 ```powershell
 pwsh scripts/install.ps1        # llama.cpp b11868 CUDA 13.4 zip + cudart into bin/
+# the trial default's engine, b13001 CUDA 13.5, into bin\b13001 (bin\ keeps b11868):
+pwsh scripts/install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001
 pwsh scripts/serve.ps1          # llama-server with the default model (local file, see above)
 pwsh scripts/smoke.ps1          # /health, /v1/messages tool_use, /count_tokens
 pwsh scripts/claude-local.ps1   # Claude Code pointed at the local server
 ```
 
-`install.ps1` fetches binaries only. The default model is a local file from the
+`install.ps1` fetches binaries only. The trial default needs both stock shards from
+`unsloth/Qwen4-35B-A3B-GGUF` (revision `85a51187`) in `models/qwen4-35b-a3b/UD-IQ2_XS/`;
+no script downloads them (sizes and SHA256 in `models/manifest.json`). The ruled
+default model is a local file from the
 ungated `RentedNoodle/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-Uncensored` repo
 (Apache-2.0) and the fallback one from the gated `orcarouter/Qwen3.8-27B-Uncensored-GGUF`
 repo; no script downloads them, and both must already be in

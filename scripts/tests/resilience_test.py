@@ -81,6 +81,13 @@ def pwsh(script, timeout=120):
     return r.returncode, r.stdout, r.stderr
 
 
+# The serve.ps1 cases run this file, the default until the Qwen4 trial of 2026-12-05: its
+# bin\ engine and unpinned test-stub release warn and go on, while the Qwen4 default needs
+# a pinned b13001 in bin\b13001. They test the restart loop, not the default (whose
+# launch lines install_verify_test.py checks).
+ORCA = ['-Model', 'models\\qwen3.8-27b-uncensored\\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf']
+
+
 def make_repo(tmp, stub_exe=None):
     """A temp repo with copies of the scripts; a stub exe and a dummy model when given."""
     root = os.path.join(tmp, 'repo')
@@ -553,8 +560,8 @@ def test_fixed_flags():
         serve = os.path.join(root, 'scripts', 'serve.ps1')
 
         def line(text):
-            r = subprocess.run([PWSH, '-NoProfile', '-File', serve, '-Port', str(free_port()), '-ExtraArgLine', text],
-                               capture_output=True, text=True, timeout=60)
+            r = subprocess.run([PWSH, '-NoProfile', '-File', serve, '-Port', str(free_port()), *ORCA,
+                                '-ExtraArgLine', text], capture_output=True, text=True, timeout=60)
             return r.returncode, r.stdout + r.stderr
 
         for flag in FIXED_FLAGS:
@@ -638,7 +645,7 @@ def run_serve(root, port, extra=(), timeout=60, env=None):
     log = os.path.join(root, 'logs', 'llama-server.log')
     try:
         code = subprocess.run([PWSH, '-NoProfile', '-File', serve, '-Port', str(port), '-LogFile', log,
-                               '-RestartDelaySec', '0'] + list(extra), capture_output=True, text=True,
+                               '-RestartDelaySec', '0'] + ORCA + list(extra), capture_output=True, text=True,
                               timeout=timeout, env=env).returncode
     except subprocess.TimeoutExpired:
         code = 'timeout'
@@ -695,7 +702,7 @@ def test_serve_loop(stub_exe):
         serve = os.path.join(root, 'scripts', 'serve.ps1')
         log_path = os.path.join(root, 'logs', 'llama-server.log')
         p = subprocess.Popen([PWSH, '-NoProfile', '-File', serve, '-Port', str(port), '-LogFile', log_path,
-                              '-RestartDelaySec', '0'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              '-RestartDelaySec', '0', *ORCA], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         serving = os.path.join(root, 'bin', 'stub-serving.txt')
         for _ in range(300):
             if os.path.exists(serving):
@@ -738,7 +745,7 @@ def test_serve_loop(stub_exe):
         with open(os.path.join(root, 'bin', 'stub-plan.txt'), 'w') as f:
             f.write('exit:1\nexit:0\n')
         p = subprocess.Popen([PWSH, '-NoProfile', '-File', serve, '-Port', str(port), '-LogFile', log_path,
-                              '-RestartDelaySec', '5'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              '-RestartDelaySec', '5', *ORCA], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         log, deadline = '', time.time() + 60
         while time.time() < deadline and 'serve.ps1: restart 1 of' not in log:
             time.sleep(0.1)
@@ -781,9 +788,11 @@ def test_serve_loop(stub_exe):
             f.write('exit:0\nexit:0\n')
         # The first run is in-process (&); the child, started from the same pwsh after it
         # returns, gets the port's mutex only if the first run released it.
-        rc, out, err = pwsh(f"& '{serve}' -Port {port} -LogFile '{log_path}' -RestartDelaySec 0; \"FIRST=$LASTEXITCODE\"; "
+        orca = f"-Model '{ORCA[1]}'"
+        rc, out, err = pwsh(f"& '{serve}' -Port {port} -LogFile '{log_path}' -RestartDelaySec 0 {orca}; "
+                            "\"FIRST=$LASTEXITCODE\"; "
                             f"& '{PWSH}' -NoProfile -File '{serve}' -Port {port} -LogFile '{log_path}' "
-                            "-RestartDelaySec 0; \"SECOND=$LASTEXITCODE\"")
+                            f"-RestartDelaySec 0 {orca}; \"SECOND=$LASTEXITCODE\"")
         check('serve: in-process run releases the port mutex; a child on the same port then starts',
               'FIRST=0' in out and 'SECOND=0' in out and 'another serve.ps1' not in out + err, out + err)
 

@@ -1417,7 +1417,7 @@ layers to the CPU (not tested); (4) the thinking-off arm depends on a patched ch
 template. Revisit when an abliterated 2-bit quant is published and the engine hold is
 lifted.
 
-### Switching the default to Qwen4 (prepared, not done)
+### Switching the default to Qwen4 (prepared; trial switch done 2026-12-05)
 
 Prepared on 2026-12-05 without changing what runs: `scripts/serve.ps1` with no
 arguments prints the same launch line as before (the OrcaRouter default on the pinned
@@ -1474,7 +1474,7 @@ Operator steps that remain:
 
 Still UNVERIFIED:
 
-- The current default and the fallback have never run on b13001 (Model test 4 changed
+- The OrcaRouter file and the fallback have never run on b13001 (Model test 4 changed
   model and engine together).
 - VRAM headroom with desktop apps open: Model test 4 left 0.8 to 1.2 GB with them
   closed, so a normal desktop may push layers to the CPU.
@@ -1490,6 +1490,44 @@ Still UNVERIFIED:
   names as published); the download, extract and its digest checks have not run.
 - At start `serve.ps1` hashes only the `-m` file (shard 1 of a split GGUF);
   `install.ps1 -VerifyModels` covers every shard.
+
+#### Trial switch (2026-12-05)
+
+Operator order of 2026-12-05: make the STOCK UD-IQ2_XS file the default for a trial of
+some days, started as usual by the logon task, the watchdog and the desktop shortcut.
+The stock file is NOT abliterated (it refused 10 of the 12 prompts on the refusal list
+in Model test 5); the order overrides ruling (c) of 2026-11-08 for the trial only and
+lifts the engine hold only as far as running this file from `bin\b13001`. `bin\` keeps
+b11868. Step 1 above was done by the operator; the stock file stands in for step 2;
+steps 3 and 4 are one commit:
+
+- `scripts/serve.ps1`: the `-Model` default and `$defaultModel` name stock shard 1. A
+  local model in a folder `models\qwen4-35b-a3b*` runs from `bin\b13001` when `-BinDir`
+  is not passed, checked as strictly as an explicit `-BinDir`; `-BinDir bin` still
+  forces `bin\` (where the b13001 check refuses). The OrcaRouter file keeps q4_0 KV
+  through a new `$orcaModel`. With `-Model` and no `-BinDir`, the OrcaRouter file and
+  the fallback get the same launch lines as before, byte for byte (tested, and compared
+  with `-PrintArgs` on this machine before and after).
+- `models/manifest.json`: stock shard 1 `"default": true`, OrcaRouter `false`.
+- Tests: whole launch lines for the no-argument default, the OrcaRouter file and the
+  fallback; the `-BinDir` default; `resilience_test.py` runs its `serve.ps1` cases with
+  `-Model` set to the OrcaRouter file (they test the restart loop, not the default).
+
+The no-argument line differs from the Model test 4 thinking-off line only in argument
+order (`-ctk q4_0 -ctv q4_0` come after `-fa on`) and in `--jinja`, which `serve.ps1`
+does not pass: the default is on per the b13001 `--help` reading in the list above, and
+the b13001 binaries carry a `--no-jinja` flag (string search, nothing run), but no
+server has run this line yet (UNVERIFIED). Sampling (temp 0.6, top-p 0.95, top-k
+20), `--reasoning off`, the patched template, 131072 context, q4_0 KV, no MTP and
+`--no-mmproj` all match.
+
+Live switch (operator): `pwsh scripts\stop.ps1`, then
+`Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server`. Nothing is
+re-registered: the task and the watchdog run `serve.ps1` with its defaults plus
+`-LogFile`. Roll back: revert the trial commit and restart the same way; `bin\` and the
+manifest still hold the OrcaRouter setup, so nothing is downloaded or reinstalled.
+UNVERIFIED until the trial runs: the first start from the task (load time, the shard 1
+hash at about 13 GB, VRAM with desktop apps open) and day-to-day quality.
 
 ## Model test 5 results (2026-12-05): Qwen4-35B-A3B abliterated
 

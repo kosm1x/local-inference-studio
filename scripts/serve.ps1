@@ -1,10 +1,22 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-  Run llama-server (Anthropic /v1/messages on 127.0.0.1) from bin/.
+  Run llama-server (Anthropic /v1/messages on 127.0.0.1) from bin/ (Qwen4: bin/b13001).
 .DESCRIPTION
-  Default command line (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md, on
-  top of rulings 6 and 14; ruling 14 of 2026-10-25 reverted ruling 12's 65536 + MTP):
+  TRIAL DEFAULT since 2026-12-05 (operator order, for some days; docs/ROADMAP.md
+  "Switching the default to Qwen4", "Trial switch"): with no -Model this serves the
+  STOCK Qwen4-35B-A3B UD-IQ2_XS, shard 1
+  models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf, from
+  bin\b13001 (llama.cpp b13001) at -c 131072 with q4_0 KV,
+  config/chat-templates/qwen4-35b-a3b.jinja, no MTP and the same sampling, reasoning and
+  other flags as the line below. The stock file is NOT abliterated: the order overrides
+  ruling (c) of 2026-11-08 for the trial only. The OrcaRouter file below keeps its
+  launch line when passed as -Model (no -BinDir). Roll back: revert the trial commit,
+  then run scripts/stop.ps1 and
+  Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server.
+  Ruled command line before the trial (Model test 2 ruling of 2026-11-08 22:27 in
+  docs/ROADMAP.md, on top of rulings 6 and 14; ruling 14 of 2026-10-25 reverted ruling
+  12's 65536 + MTP):
   the local RentedNoodle Qwen3.8-27B-OrcaRouter-GSQ-RCO IQ3_XXS v2.1 file (the default
   until then, the orcarouter Qwen3.8-27B-Uncensored IQ3_XXS, is the fallback) at
   -c 131072 with q4_0 KV,
@@ -76,12 +88,13 @@
   which one llama-server honours (last wins?) is UNVERIFIED. -Model is a
   Hugging Face "repo:quant" (passed as -hf, downloaded on first run) or a local .gguf
   path (passed as -m; relative to the repo root; a missing file throws). -KvType
-  defaults to q4_0 for the default and the fallback model files and any local file in a
-  folder models/qwen4-35b-a3b* (Qwen4 below), and to q8_0 for any other -Model (the KV
-  the other rows were benched with); an explicit -KvType always wins. Both files were
-  measured at 131072 with q4_0 KV: the fallback all-GPU (Phase 3d), the default
-  whole-card only (14,736 of 16,376 MiB, Model test 2; its layer split is UNVERIFIED).
-  Qwen4 (prepared, not the default; docs/ROADMAP.md "Switching the default to Qwen4"): a
+  defaults to q4_0 for the default, the OrcaRouter and the fallback model files and any
+  local file in a folder models/qwen4-35b-a3b* (Qwen4 below), and to q8_0 for any other
+  -Model (the KV the other rows were benched with); an explicit -KvType always wins. The
+  two Qwen3.8 files were measured at 131072 with q4_0 KV: the fallback all-GPU (Phase
+  3d), the OrcaRouter file whole-card only (14,736 of 16,376 MiB, Model test 2; its
+  layer split is UNVERIFIED).
+  Qwen4 (the trial default above; docs/ROADMAP.md "Switching the default to Qwen4"): a
   local -Model in a folder models/qwen4-35b-a3b* (any file name, so a later abliterated
   quant qualifies) also defaults -ChatTemplateFile to
   config/chat-templates/qwen4-35b-a3b.jinja (the stock template answers HTTP 500 to
@@ -95,16 +108,19 @@
   split GGUF); scripts/install.ps1 -VerifyModels checks every listed shard.
   -BinDir (relative to the repo root; default bin) runs llama-server.exe from another
   folder, such as a b13001 install kept beside the pinned one in bin\b13001; the binary
-  check below applies to that folder and its own llama-release.txt.
+  check below applies to that folder and its own llama-release.txt. Without -BinDir a
+  Qwen4 model runs from bin\b13001, checked as an explicit -BinDir is (-BinDir bin
+  forces bin\, where the b13001 check then refuses); every other model runs from bin\.
   -ChatTemplateFile (relative to the repo root) is passed as --chat-template-file; it
   defaults to config/chat-templates/qwen3.8-27b.jinja when the model is under
   models/qwen3.8-27b-gsq-rco or models/qwen3.8-27b-uncensored (the orcarouter and ISTA
   GGUFs embed the stock template, which rejects Claude Code's second system message with
-  HTTP 500; the default embeds another one, untested), and to
+  HTTP 500; the OrcaRouter file embeds another one, untested), and to
   config/chat-templates/qwen4-35b-a3b.jinja for Qwen4 (above).
   MTP (--spec-type draft-mtp --spec-draft-n-max 2) is added for the fallback model file
-  only, at -Ctx 65536 or below, unless -NoMtp; the default and any other -Model run
-  without it at every -Ctx (the default's MTP head is present but UNVERIFIED here). The
+  only, at -Ctx 65536 or below, unless -NoMtp; the default, the OrcaRouter file and any
+  other -Model run without it at every -Ctx (the OrcaRouter file's MTP head is present
+  but UNVERIFIED here). The
   fallback fits all-GPU at 65536 with q4_0 KV and MTP (Phase 3e), so `-Ctx 65536` turns
   it on there. The fallback at the default -Ctx (131072) skips it silently; an explicit
   -Ctx above 65536 skips it with a warning (pass -NoMtp to silence it), since MTP there
@@ -171,7 +187,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Model = 'models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf',
+    [string]$Model = 'models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf',
     [int]$Ctx = 131072,
     [int]$Port = 8080,
     [int]$NCpuMoe = 0,
@@ -223,14 +239,6 @@ if ($Web) {
     if ($loud) { throw "-Web keeps the server log at -lv 3 or lower; refused: $($loud -join ', ')" }
 }
 
-# -BinDir is relative to the repo root; without it the exe path is the same as before.
-# Passed, it is the opt-in path: an unpinned release there refuses instead of warning.
-$strictBin = [bool]$BinDir
-$binDir =if ($BinDir) { [IO.Path]::GetFullPath($BinDir, [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))) }
-    else { Join-Path $PSScriptRoot '..\bin' }
-$exe = Join-Path $binDir 'llama-server.exe'
-if (-not (Test-Path $exe)) { throw "llama-server.exe not found in $binDir. Run scripts/install.ps1 first." }
-
 # One instance per port, held until this process exits (two at once would race on the
 # key file and the port check below). -VerifyOnly and -PrintArgs start nothing and
 # skip it.
@@ -258,7 +266,9 @@ try {
         $Model = [IO.Path]::GetFullPath($Model, $repoRoot)
         if (-not (Test-Path -LiteralPath $Model -PathType Leaf)) { throw "Model file not found: $Model" }
     }
-    $defaultModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf', $repoRoot)
+    $defaultModel = [IO.Path]::GetFullPath('models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf', $repoRoot)
+    # The default until the Qwen4 trial of 2026-12-05; keeps its q4_0 KV when passed as -Model.
+    $orcaModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf', $repoRoot)
     $fallbackModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf', $repoRoot)
     # Qwen4-35B-A3B: any local file in a folder models\qwen4-35b-a3b* (stock or a later
     # abliterated quant) gets q4_0 KV, its patched template and needs llama.cpp b13001+.
@@ -266,8 +276,17 @@ try {
     $qwen4 = $source -eq '-m' -and $Model.StartsWith($modelsDir, 'OrdinalIgnoreCase') -and
         $Model.Substring($modelsDir.Length) -match '^qwen4-35b-a3b[^\\]*\\'
     $minBuild = if ($qwen4) { 13001 } else { 0 }
-    if (-not $PSBoundParameters.ContainsKey('KvType') -and $Model -ne $defaultModel -and $Model -ne $fallbackModel -and
-        -not $qwen4) { $KvType = 'q8_0' }
+    # -BinDir is relative to the repo root; without it the exe path is the same as before,
+    # except that Qwen4 runs from bin\b13001 (the pinned b11868 in bin\ cannot load it).
+    # Passed or defaulted, it is the opt-in path: an unpinned release there refuses
+    # instead of warning.
+    if (-not $BinDir -and $qwen4) { $BinDir = 'bin\b13001' }
+    $strictBin = [bool]$BinDir
+    $binDir = if ($BinDir) { [IO.Path]::GetFullPath($BinDir, $repoRoot) } else { Join-Path $PSScriptRoot '..\bin' }
+    $exe = Join-Path $binDir 'llama-server.exe'
+    if (-not (Test-Path $exe)) { throw "llama-server.exe not found in $binDir. Run scripts/install.ps1 first." }
+    if (-not $PSBoundParameters.ContainsKey('KvType') -and $Model -ne $defaultModel -and $Model -ne $orcaModel -and
+        $Model -ne $fallbackModel -and -not $qwen4) { $KvType = 'q8_0' }
     if (-not $ChatTemplateFile -and $source -eq '-m' -and
         (@('models\qwen3.8-27b-gsq-rco', 'models\qwen3.8-27b-uncensored') | Where-Object {
             $Model.StartsWith([IO.Path]::GetFullPath($_, $repoRoot) + '\', 'OrdinalIgnoreCase') })) {

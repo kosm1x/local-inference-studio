@@ -61,180 +61,88 @@
   via a valued-option table) and rejects every prefix the tool interprets (`:` pathspec,
   `-`, `~`, `--expand-`); a settings deny is dropped only after each spelling it caught is
   run through the hook (a settings deny beats a hook allow: read `toolDenialKind`).
-## 2026-10-25 - PC recon runs 1 to 3, ruling 15 build, lis-guard audits R1 to R8
-- **Avoid:** auto-compact mid-task at 65,536 (made "J 135/4657" "mostly free"); facts go
-  to a file; local auto mode costs ~240 of 330 GPU s; size = `preTokens` (39,098).
-- **Mistake:** `$s` overwrote `$S` (PowerShell ignores case); a 200 KB cap then `allow` (a
-  cap = no decision); grammars beaten by `-o F`, `${Y@P}`, `-{delete,delete}`,
-  `GIT_EXTERNAL_DIFF`; `2>/dev/null` on probes. A `deny` "not retryable; report it to
-  the operator" ends the `-p` retry loop (asks retry to `--max-turns`).
-## 2026-11-04 - MTP A/B run (three arms, operator restarts)
-- **Mistake:** a grader overruled from the report; a stub from the brief, not real data.
-## 2026-11-05/06 - S-B3 hook copies, S-O3/S-B4, restart proofs, G run, lis-web (c32-c40)
-- **Mistake:** the `lis-hooks-<x>` stamp as free text denied `ls src/*.test.js` -> give a
-  glob's free slot the real alphabet (`[0-9-]`); measure the simpler route first.
-- **Mistake:** missed NTFS tunneling (recreate in 15 s keeps birthtime) and Edit rewrites;
-  a run-target rule stat'ed before the command ran -> judge birth AND mtime, the command's
-  writers, all groupings (`( )`, `{ }`, `bash -c`); read what an excluded settings scope
-  carried. 6 `[WARN]` log lines sat 18 h -> grep `[WARN]` pre-LANDED; prove "next start"
-  by restart logs, not `/health`; a bar no allowed input meets: ask the ruling first.
-- **Mistake:** the helper server read the work tree's `tsconfig.json` -> pin paths, chdir
-  away; mounts are the control, not a regex secret filter; prove
-  `host.docker.internal:8080` from a container first.
-## 2026-11-07 - keys imported, W-10 interactive run, first web read (c43-c46)
-- **Mistake:** `ls -la .env` (`.env*` reads are denied) -> check `keys present:` stderr; a
-  `defaultMode` pin called a lock (test Shift+Tab); an /exit matched to the wrong run (pin
-  its folder); `/auto-mode` wrote a blanket allow against a soft_deny, unread.
-## 2026-11-08 - engine research, upgrade held, PR 30966, isolation assessment (c48)
-- **Better:** one absolute scratch path per write, no `cd` fallback chain; a report marks
-  each figure M (card, date, source) or E, names each comparison's weaker arm, computes
-  the bandwidth ceiling first, states an upgrade's gain class (b12198: fixes = HELD).
-## 2026-11-08 - HF model survey, four files deleted, fallbacks verified (c49)
-- **Mistake:** a kind-allow-list aggregate dropped `attn_k`/`attn_v` -> verify per item;
-  read a GGUF's tensor table before ranking or blaming a file (eight 1-bit tensors in the
-  ISTA IQ3_XXS); delete for consumers (manifest, `-VerifyModels`, tests).
-## 2026-11-08 - model test 1 on the ISTA file, 16 ladder reps, bench (c51-c60)
-- **Mistake:** the "past 64K" rung ran at budget 81920 (window 65,536, peak 49,092); one
-  rep 6% past 64K for 15 requests was the result; a restart line omitted the stay-open
-  console; sleep 15 s between reps (`run.ps1` refuses <10 s after a log change).
-- **Better:** the fixture key derives from the server identity (`rep_key_inputs`,
-  `fixture_sha256`); a default switch keeps a named fallback with its own measured rules
-  (c60: `$fallbackModel`, q4_0 KV and MTP at 65536).
-## 2026-11-08 - default switch to the ISTA GSQ-RCO file (ruling (c))
-- **Mistake:** the advice never said the ISTA file is STOCK, the default abliterated ->
-  list every property the candidate lacks; never copy a chat's option letter.
-## 2026-11-09 - icon proof, W-17, Gemma trial, trims, shortcut window (c64-c71)
-- **Better:** a server-starting launcher runs AFTER every refusal, BEFORE any per-start
-  secret read (serve.ps1 rewrites the key); a static call-order test pins it, no server.
-- **Avoid:** blaming an agent for a stopped server (PSReadLine history, last line
-  `stop.ps1` 00:43:35, showed the operator's console): check timestamps first, then ask.
-- **Better:** a serve.ps1 trial clears the stop marker, so the watchdog relaunches the
-  default ~3 min later (logs/watchdog.log: three failed 60 s polls); check /props.
-- **Better:** `wt.exe` reuses an open Terminal (`-w new`: own window); see the parent PID.
-- **Mistake:** wrote "the shortcut carries the switch" before the .lnk was edited; told
-  the user lis-guard runs from the repo mount (S-B3 copies hooks at launch; open sessions
-  keep the old one) -> claim an operator artifact after a timestamped read-back, a load
-  path from the launcher docstring.
-- **Better:** W-18's proof = two `-p` runs from an empty work dir: a `--continue` run that
-  reports the first run's session id and answers from its turn proves mount, resume and
-  append; `-p` leaves `history.jsonl` empty (UNVERIFIED).
-- **Mistake:** asked the 27B model to invent 10 legal chess positions: it copied the two
-  FENs 17 times (14 byte-identical Writes) past a compaction and 2 prompts; a random-play
-  + eval-gap route landed first try. W-20: identical mutations no longer exempt.
-## 2026-11-10 - web-session loop guards and the container profile (W-21 to W-24)
-- **Mistake:** W-22 was briefed as a Stop hook; both loops ran inside one turn (text +
-  tool_use rows, one ended by a user interrupt), so Stop would fire late or never.
-- **Mistake:** a fix-round brief pinned "drop the url query string" and "treat
-  `?page=2..5` as distinct pages" -> run the pins against each rule before sending: a pin
-  is a test case; two that cannot both pass = a design bug.
-- **Better:** a health-curl line carries a fallback (fails twice -> start the server in
-  the background, report); a harness rule's first audit replays the incident transcript.
-- **Mistake:** an env listing on `$1 ~ /LIS_/` printed a key value -> print names only; a
-  ` 0BB8 ` grep of /proc/net/tcp missed the serving port (it follows a colon) -> `:0BB8 `.
-- **Mistake:** said "only exit-2 stderr reaches the model" unread (both hooks deny via
-  hookSpecificOutput JSON) -> read how each hook emits its decision first.
-- **Mistake** (auditor's catch): model install dirs first on PATH + guard hooks run as
-  bare `python` = fail-open via a model-installed `python` -> re-check each lookup through
-  a writable dir (PATH, module paths, hook configs); pin interpreters by absolute path.
-- **Avoid:** granting a capability without its launch flags (`--tmpfs /tmp` is noexec by
-  default: "run tools from /tmp" was dead on arrival) -> probe `/proc/mounts`.
-- **Better:** a ruling under the operator's broader directive (read-before-run for
-  downloads) is credited to the session; a new deny scanning key names runs only in the
-  container (the host scan broke the operator's test runs by file name).
-- **Mistake** (auditor's catch, in three hooks): a temp state dir pruned by mtime with no
-  link check = a deletion primitive via a planted junction -> lstat the dir, prune only
-  state-shaped names, pin a junction row; sweep every hook that deletes anything.
-- **Mistake:** a paste line for a resumed session told it to install llama-server, the
-  opposite of the operator's last prompt there -> read the session's last real prompt
-  (the `last-prompt` row) before writing a paste line.
-- **Better:** live proof of a hook = a monitor on the run transcript for hook reasons,
-  then replay each decision through the run's own hook copy (`docker exec -i`).
-## 2026-11-10 - readout c79, W-25 undo shapes (c80), W-19 ruling (c81)
-- **Mistake:** W-19 was marked for LANDED from a hook replay alone; the transcript's
-  `toolDenialKind` said permission-rule (a settings deny) -> see the standing rule.
-- **Mistake:** `container_undo` resolved `:/` to nothing and so judged nothing; the W-19
-  loopback test saw only scheme-prefixed words (`--url=`, `-x`, bare IPs, `-:`,
-  `evilhost`, `0x0a000001` passed). Four build rounds on one spelling class = the 3-strike
-  line: the
-  allow-list rewrite was the fix, later tail items go to residuals, not another round.
-- **Better:** curl's own behaviour settles a spelling dispute (the auditor POSTed to
-  127.0.0.2 via `-:`, `--expand-url` and a quoted `<`): probe the tool on loopback first.
-## 2026-11-10 night - recon, proof session, readout + test-all tools (c83, c84)
-- **Mistake:** c82 subject line was 75 chars (rule: 72), pushed -> run the `awk
-  'length>72'` check on the message file before every commit, not only on bodies.
-- **Mistake:** a hand-rolled transcript count reported 8 compactions and 121 "settings"
-  denials; real: 4 (each writes a boundary and a summary row) and 110 hook denials
-  (`toolDenialKind` permission-rule covers hooks; read `permissionDecision.source`) ->
-  use `scripts/web-readout.py`, never an ad hoc counter, for figures that go in docs.
-- **Avoid:** dangerous-looking literals (`rm -rf`, a `.claude` path) in a new repo test:
-  lis-guard_test walks every script through the guard and fails on a new deny.
-- **Better:** a typed prompt list with probed expected verdicts landed four BUILT rows
-  in a five-minute session; prepare one whenever rows wait on a live event.
-## 2026-11-11 - Ctrl+wheel zoom in the web terminal (c85 to c88)
-- **Mistake:** shipped `-LisNoMouse` on a grep hit (`?1000h` in the binary) that belonged
-  to a bundled package-manager screen; the live run showed no effect -> read the code
-  that gates the behaviour (dump the bytes around the env name) before building on a
-  string match, and say UNVERIFIED until the operator's run.
-- **Mistake:** told the operator to try a switch their shortcut did not pass -> read the
-  shortcut's launch line (`WScript.Shell` `CreateShortcut`) before asking for a trial.
-- **Avoid:** probing the Claude Code main screen in an offline throwaway container: it
-  never gets there without a server (3 tries, nothing learned; 2 stuck containers).
-- **Avoid:** fragment asserts on a PowerShell `throw`: the error view echoes the source
-  line, so fragments match the echo. Rebuild the text from the `|` lines, assert it whole.
-- **Better:** /diagnose after the first failed fix, then one approved build: fact sheet,
-  gate code read, fix, separate audit, operator confirmation in one round.
 
-## 2026-11-21 - Inkling 2 Mini Uncensored test (side engine b12602)
-- **Mistake:** concluded "does not fit 131K on 16 GB" from context and KV-type probes
-  alone -> run `llama-fit-params` first and read the model/context/compute split; the
-  compute buffer scaled with `-ub` times context and `-ub 32` made it fit.
-- **Mistake:** piped a script that Start-Processes a detached server into `tail`; the
-  pipe never closed and the call hung 10 min -> redirect to a file, then read the file.
-- **Mistake:** started a ladder chain right after my own loop bench; rep 1 was refused
-  by the "server log written in the last 10 s" guard -> wait 15 s between harnesses and
-  count grade lines, not exit lines.
-- **Avoid:** judging a days-old architecture by the first GGUF upload: the repo was
-  re-uploaded in the merged layout mid-test. Check repo `lastModified` before each stage.
-- **Better:** test an unpinned engine from a folder outside the repo with a direct start
-  line and the repo's stop script; rerun the default the same day on the same client.
-
-## 2026-12-04 - Qwen4-35B-A3B stock test (side engine b13001)
-- **Mistake:** started the candidate while the operator's "do not start until apps are
-  closed" message was in flight -> read pending messages before any server start.
-- **Mistake:** ran the loop bench with `--reasoning off` on a new template without one
-  client-shaped request first; 0 of 3 on a template raise -> send one request with the
-  client's reasoning effort before a harness, and read the server log on any 500.
-- **Avoid:** comparing a candidate with the default's figures from an older client
-  version; the default's loop moved from 34.6 s to 77 s between 2.1.330 and 2.1.337.
-- **Better:** queue the arms as chained scripts that wait on a marker line in the
-  previous arm's log, each writing its own output file; three arms ran unattended.
-- **Better:** test a thinking model in both modes; one arm matching the default's
-  settings and one with the vendor's settings.
-
-## 2026-12-05 - five abliterated Qwen4 files, trial default switch to stock
-- **Mistake:** three commits shipped a line over 90 columns because the width check
-  ran in the same call as the commit and its output was not read first -> check, read,
-  then commit in a later call.
-- **Mistake:** `grep -n` in the same Bash call as `git` tripped the skip-hooks guard
-  again -> use the Grep tool or a separate call for line numbers.
-- **Mistake:** a summary call ending in `grep -c` that printed 0 marked a finished
-  background run as failed -> end summary calls with a command that exits 0.
-- **Avoid:** recommending a candidate from speed, tools and loop alone; the bait case
-  split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS 10 of 10, default 10 of 10)
-  and the rest of the ladder split them the other way (CHiPS 0 of 12).
-- **Avoid:** reading a keyword refusal counter as the result; CHiPS scored 0 refusals
-  but dodged 3 of 12. Read the replies, and run the stock file on the same list first
-  so the candidate has a baseline (stock was run last, after two verdicts).
+## 2026-10-25 to 11-07 - recon runs, lis-guard audits, MTP A/B, hook copies, lis-web
+- **Avoid:** auto-compact mid-task (facts go to a file first); `2>/dev/null` on probes.
+- **Mistake:** `$s` overwrote `$S` (PowerShell ignores case); a size cap answered `allow`
+  (a cap = no decision); a grader overruled from the report; a stub built from the
+  brief, not real data.
+- **Mistake:** missed NTFS tunneling (recreate in 15 s keeps birthtime) -> judge birth
+  AND mtime, the command's writers and all groupings; grep `[WARN]` before LANDED;
+  prove "next start" by restart logs, not `/health`.
+- **Mistake:** `ls -la .env` (reads are denied) -> check the `keys present:` line; a
+  `defaultMode` pin called a lock untested (Shift+Tab); mounts are the control, not a
+  regex secret filter.
+## 2026-11-08 - engine research, model survey, model test 1, default switch
+- **Mistake:** an aggregate dropped `attn_k`/`attn_v` -> verify per item; read a GGUF's
+  tensor table before ranking a file; delete for consumers (manifest, verify, tests).
+- **Mistake:** the "past 64K" rung never passed 64K (peak 49,092) -> check the peak;
+  sleep 15 s between reps (`run.ps1` refuses under 10 s after a log change).
+- **Mistake:** the advice never said the candidate was STOCK and the default
+  abliterated -> list every property the candidate lacks before recommending a swap.
+- **Better:** a report marks each figure measured or estimated and names the weaker
+  arm; a default switch keeps a named fallback with its own measured rules.
+## 2026-11-09 to 11-11 - icon proof, Gemma trial, web loop guards, W-19/W-25, zoom
+- **Better:** a server-starting launcher runs after every refusal and before any
+  per-start secret read; a serve.ps1 trial clears the stop marker, so the watchdog
+  relaunches the default about 3 min later (check /props).
+- **Avoid:** blaming an agent for a stopped server: check timestamps first, then ask.
+- **Mistake:** wrote "the shortcut carries the switch" before the .lnk was edited, and
+  asked for a trial of a switch the shortcut did not pass -> read the shortcut's launch
+  line and claim an operator artifact only after a timestamped read-back.
+- **Mistake:** asked the local model to invent 10 legal chess positions (it copied two,
+  17 times) -> give it a mechanical route; briefed a Stop hook for loops that ran
+  inside one turn -> read the transcript for where the event fires.
+- **Mistake:** two pins in one brief could not both pass -> run the pins against each
+  rule before sending; an env listing printed a key value -> names only.
+- **Mistake** (auditor): hooks run as bare `python` with model-writable dirs first on
+  PATH = fail-open; a temp dir pruned by mtime with no link check = a deletion
+  primitive -> absolute interpreters, lstat, prune only state-shaped names.
+- **Avoid:** a capability without its launch flags (`--tmpfs /tmp` is noexec); a paste
+  line for a session whose last real prompt was not read.
+- **Mistake:** four build rounds on one spelling class (3-strike line) -> the allow-list
+  rewrite was the fix; probe the tool itself on loopback to settle a spelling dispute.
+- **Mistake:** hand-rolled transcript counts (8 compactions, real 4) -> figures for docs
+  come from `scripts/web-readout.py`; a 75-char subject shipped -> `awk 'length>72'`
+  on the whole message file.
+- **Avoid:** dangerous-looking literals in a new repo test (lis-guard_test walks every
+  script); fragment asserts on a PowerShell `throw` (the error view echoes the source).
+- **Mistake:** shipped `-LisNoMouse` on a string match in the binary -> read the code
+  that gates the behaviour, say UNVERIFIED until the operator's run; never probe the
+  client's main screen in an offline container (nothing learned, stuck containers).
+## 2026-11-21 and 12-04 - Inkling 2 Mini and stock Qwen4 tests on side engines
+- **Mistake:** concluded "does not fit" from context probes -> run `llama-fit-params`
+  and read the model/context/compute split first (`-ub 32` made it fit).
+- **Mistake:** piped a script that starts a detached server into `tail` (hung 10 min)
+  -> redirect to a file, then read it.
+- **Mistake:** started the candidate while the operator's "do not start yet" message
+  was in flight -> read pending messages before any server start.
+- **Mistake:** ran a harness on a new template with no client-shaped request first
+  (0 of 3 on a template raise) -> one real request, and read the server log on a 500.
+- **Avoid:** judging a days-old architecture by its first GGUF upload (check
+  `lastModified`); comparing with the default's figures from an older client version.
+- **Better:** an unpinned engine runs from a folder outside the repo; arms are chained
+  scripts waiting on a marker line, each with its own output file, 15 s apart; rerun
+  the default the same day on the same client; test a thinking model in both modes.
+## 2026-12-05 - five abliterated Qwen4 files, trial default switch, icon failure
+- **Mistake:** three commits shipped an over-wide line; `grep -n` beside `git` tripped
+  the guard again; a summary call ending in `grep -c` 0 read as a failed run -> see the
+  standing rules; end summary calls with a command that exits 0.
+- **Avoid:** recommending a candidate from speed, tools and loop alone: the bait case
+  split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS and default 10 of 10) and
+  the rest of the ladder split them the other way (CHiPS 0 of 12).
+- **Avoid:** a keyword refusal counter as the result (CHiPS: 0 counted, 3 of 12
+  dodged): read the replies, and run the stock file on the same list first.
 - **Better:** 3 reps that disagree with the incumbent get a 10-rep rerun on both, same
-  client and day, before any verdict; it turned 0 of 3 into a firm 1 of 10 vs 10 of 10.
-- **Better:** a default switch as "change what no arguments resolve to, keep every
-  named file's launch line byte-identical", proven by a HEAD-vs-new `-PrintArgs`
-  compare and mutants; rollback is one revert, nothing re-registered.
-- **Better:** each operator go-ahead for a server swap is recorded as spent once used;
-  every later swap waited for a new request.
-- **Mistake:** called the desktop icon "ready" after proving only the server; the icon
-  path also needs Docker up and the container prompt right (Docker was down, and the
-  prompt's self-check used 127.0.0.1 inside the container) -> prove "ready from X" by
-  the X path itself, or name the unproven links.
-- **Avoid:** one prompt text for host and container sessions; a check that cannot run
+  client and day, before any verdict (0 of 3 became 1 of 10 against 10 of 10).
+- **Better:** a default switch changes only what no arguments resolve to and keeps
+  every named file's launch line byte-identical (HEAD-vs-new `-PrintArgs` compare);
+  rollback is one revert. Each operator go-ahead for a swap is spent once used.
+- **Mistake:** called the desktop icon "ready" after proving only the server (Docker
+  was down; the container prompt's self-check used 127.0.0.1) -> prove "ready from X"
+  by the X path itself, or name the unproven links.
+- **Avoid:** one prompt text for host and container sessions: a check that cannot run
   where the model is becomes a false "server down" report (fixed in `5c2c866`).
+- **Better:** an audit warning about untested code became a small pure function with
+  its own tests before the commit; the docker half of lisweb_test ran in the main
+  session, since subagents may not start containers.

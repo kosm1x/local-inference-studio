@@ -1537,6 +1537,18 @@ client: 3 of 3, 22.2 s median, 10 turns, VRAM peak 15,458 MiB
 (`20261205-141116-loop-loop-qwen4-stock-trial-default-1205.json`). Still UNVERIFIED:
 a cold start at logon with the shard 1 hash, a watchdog restart, day-to-day quality.
 
+First launch from the desktop icon, same day: two failures, neither from the model.
+Docker Desktop was not running, so the launcher refused with "image is missing (or
+docker is not running)"; the image was intact and starting Docker cleared it. Then the
+session answered that no llama-server was running and could not name its model: the
+policy's self-check used `127.0.0.1` and `tasklist`, which cannot work inside the
+container, and named no model (session transcript under `logs/web-state`). Fixed in
+`5c2c866`: after the preflight the launcher reads `model_path` from `/props` and names
+the file in the policy; the container policy says the server is on the host and marks
+host-only survey items as not checkable. `lisweb_test.py` passes with its container
+half. UNVERIFIED: the new wording on a live launch from the icon. Open: Docker Desktop
+is not started by the launcher or at logon (operator setting).
+
 ## Model test 5 results (2026-12-05): Qwen4-35B-A3B abliterated
 
 Operator request: test the abliterated Qwen4 file found on 2026-12-05. Candidate:

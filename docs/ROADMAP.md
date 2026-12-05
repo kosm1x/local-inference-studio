@@ -1394,9 +1394,12 @@ Reading:
   default) shows the rung is rarely exercised on this client version. Why a fired
   compaction still graded "axis not exercised" twice in the thinking-on arm was not
   investigated.
-- The default's loop bench took 18 turns and 77 s with 15 tool errors (guard denials
-  of inline code), against 8 turns and 34.6 s on 2026-11-21 with client 2.1.330;
-  cause not investigated.
+- The default's loop bench median was 18 turns and 77 s with 15 tool errors, against
+  8 turns and 34.6 s on 2026-11-21 with client 2.1.330. Per rep (loop log): r1 8
+  turns, 37.1 s, as before; r2 (24 turns) and r3 (18 turns, 96.2 s) kept failing the
+  `parseDuration` test after their first edit, then tried inline node and a probe
+  file, which the guard denied (3 denials each). Per-turn speed is unchanged; whether
+  the client update made the wrong first edit more likely is not established at n=3.
 - Thinking on costs wall time on short tasks (loop 27.4 s against 16.9 s) and bought
   no measured gain at n=3.
 - Not separated: model and engine changed together; the default was not run on b13001.

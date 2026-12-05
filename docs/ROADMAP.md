@@ -1529,6 +1529,14 @@ manifest still hold the OrcaRouter setup, so nothing is downloaded or reinstalle
 UNVERIFIED until the trial runs: the first start from the task (load time, the shard 1
 hash at about 13 GB, VRAM with desktop apps open) and day-to-day quality.
 
+Live switch done 2026-12-05 about 14:10 local: `stop.ps1`, then the task. Health 200
+within the 6-minute wait (exact load time not measured); the log shows the server
+started from `bin\b13001` on the stock shard 1 with `--jinja` left to its default.
+GPU use after load 15,396 MiB of 16,376 with desktop apps open. Loop bench through the
+client: 3 of 3, 22.2 s median, 10 turns, VRAM peak 15,458 MiB
+(`20261205-141116-loop-loop-qwen4-stock-trial-default-1205.json`). Still UNVERIFIED:
+a cold start at logon with the shard 1 hash, a watchdog restart, day-to-day quality.
+
 ## Model test 5 results (2026-12-05): Qwen4-35B-A3B abliterated
 
 Operator request: test the abliterated Qwen4 file found on 2026-12-05. Candidate:

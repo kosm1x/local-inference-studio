@@ -234,7 +234,12 @@ fifth and sixth only with `-LisKeepState`):
     session runs it with the keys in its environment;
   - Edit denies for `//opt/lis-web/**`, the `web-calls.log` call log and
     `scripts/tests/lisweb_test.py`; WebFetch and WebSearch stay denied;
-  - the policy sentence under "Injection risk".
+  - the policy sentence under "Injection risk";
+  - container wording in the policy (2026-12-05): the server is on the Windows host at
+    `host.docker.internal:8080`, no server process is visible inside, the loaded model
+    file is stated and not to be probed (lis-guard gives no decision for a `/props`
+    curl to that host), and host-only survey items are reported as not checkable
+    from inside the container.
 - The Jarvis design's `--tsconfig` pin closed an audit CRITICAL (ledger W-7): tsx read
   `tsconfig.json` from the session's work directory, so a reviewed repo with `paths`
   could substitute modules inside the key-holding process. The lis-web server has no

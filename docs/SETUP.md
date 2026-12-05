@@ -531,6 +531,10 @@ executes, writes or changes state, one retry after a permission-check timeout, n
 checks the task does not need, line ranges for files over 300 lines; 101 tokens, not in
 the prompt figures below); 641 tokens in all, 540 before the loop guards; the text is
 `$policy` in the wrapper. Hooks stay on.
+Since 2026-12-05 the policy also names the loaded model file, read from the server's
+`/props` once the health preflight has passed (an UNVERIFIED sentence when the read
+fails; nothing is read under `-LisPrintArgs` or `-LisFull`). The token figures above
+predate that sentence and are not re-measured.
 Fresh-session prompt: about 12,735 tokens from a dir outside `Z:\repos` and about 13,163
 from this repo (measured 12,347 and 12,775 before the 2026-10-25 policy block, plus 388;
 was 25,578 and 26,224 to 32,988). `-LisFull` (also `-LisFull:true` /

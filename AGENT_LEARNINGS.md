@@ -232,3 +232,9 @@
   compare and mutants; rollback is one revert, nothing re-registered.
 - **Better:** each operator go-ahead for a server swap is recorded as spent once used;
   every later swap waited for a new request.
+- **Mistake:** called the desktop icon "ready" after proving only the server; the icon
+  path also needs Docker up and the container prompt right (Docker was down, and the
+  prompt's self-check used 127.0.0.1 inside the container) -> prove "ready from X" by
+  the X path itself, or name the unproven links.
+- **Avoid:** one prompt text for host and container sessions; a check that cannot run
+  where the model is becomes a false "server down" report (fixed in `5c2c866`).

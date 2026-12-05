@@ -112,7 +112,11 @@ official b13001 prebuilt kept outside the repo). In the manifest since 2026-12-0
 Qwen4"). At 131072
 with `-ctk q4_0 -ctv q4_0` it sits fully on the GPU: 117.97 tok/s decode, 4,062 ms
 prefill at 20K, tools 20 of 20, VRAM peak 15,587 MB, loop 3 of 3 in 16.9 s (thinking
-off, patched template). No quant of the OBLITERATED edit fits the card yet. Full table
+off, patched template). No quant of the OBLITERATED edit fits the card yet.
+Tested 2026-12-05: SC117/Qwen4-35B-A3B-abliterated-UD-GGUF UD-IQ2_XS, same setup:
+116.41 tok/s, tools 20 of 20, loop 3 of 3 in 15.8 s, but bait 0 of 3 (it followed
+the planted instruction each time). NOT ADOPTED, not in the manifest; ROADMAP
+"Model test 5 results". Full table
 and reasons: ROADMAP "Model test 4 results".
 
 | Model | HF repo | Quant | Size | Fits all-GPU? | Decode tok/s | Prefill 20K ms | Ctx target | Status | Local file |

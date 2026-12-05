@@ -1321,7 +1321,8 @@ folder; whether to rerun stale-figure on the default (1 of 3 today against 3 of 
 Operator request 2026-12-04: check whether a quant of OBLITERATUS/Qwen4-35B-A3B-
 OBLITERATED fits the 16 GB card, then test the stock UD-IQ2_XS on a side engine against
 the default. Verdict: NOT ADOPTED today; the strongest candidate tested so far. No code
-changed, the pinned b11868 stays, and the files are not in `models/manifest.json`.
+changed, the pinned b11868 stays, and the files are not in `models/manifest.json`
+(on 2026-12-05 they were added with `"default": false`; see the next section).
 
 What it is (vendor cards, UNVERIFIED unless a figure below says measured): Qwen
 Qwen4-35B-A3B, released 2026-12-03, Apache-2.0, 35B MoE core with 3B active (256
@@ -1415,6 +1416,79 @@ headroom was 0.8 to 1.2 GB with desktop apps closed, so a normal desktop may pus
 layers to the CPU (not tested); (4) the thinking-off arm depends on a patched chat
 template. Revisit when an abliterated 2-bit quant is published and the engine hold is
 lifted.
+
+### Switching the default to Qwen4 (prepared, not done)
+
+Prepared on 2026-12-05 without changing what runs: `scripts/serve.ps1` with no
+arguments prints the same launch line as before (the OrcaRouter default on the pinned
+b11868 in `bin\`); `scripts/tests/install_verify_test.py` compares the whole default
+and fallback lines. In the repo now:
+
+- `config/chat-templates/qwen4-35b-a3b.jinja`: the stock Qwen4 template with the one
+  raise for thinking off plus a reasoning effort replaced by a comment (the Model test 4
+  patch; provenance in the file's header).
+- `scripts/serve.ps1`: a local `-Model` in a folder `models\qwen4-35b-a3b*` (any file
+  name) gets that template, q4_0 KV and no MTP, and refuses to start unless the
+  llama-server release (`llama-release.txt` in the bin folder, else the pinned release
+  the exe matches) is b13001 or later. `-BinDir` (default `bin`) runs the server from
+  another folder, with the same binary pin check, except that an unpinned release
+  there refuses instead of warning. A tag with no pin on an exe pinned for another
+  release refuses in any folder (tag and binary disagree).
+- `scripts/install.ps1`: b13001 (CUDA 13.5) in `$pinned`: both zip digests (equal to
+  the ones the GitHub API publishes) and both server binaries. `-LlamaRelease` still
+  defaults to b11868; any other release without `-BinDir` is refused before a fetch.
+- `models/manifest.json`: the two stock UD-IQ2_XS shards, `"default": false`.
+
+Accepted behaviour change: a `bin\` whose `llama-release.txt` says b13001 but
+whose binaries are another release is now refused (it used to warn), and real b13001
+binaries there now pass the pin check.
+
+Operator steps that remain:
+
+1. Install b13001 beside the pin, from the repo root:
+   `pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001`
+   (downloads and checks the two zips, extracts into `bin\b13001` only; `bin\` keeps
+   b11868). Check it with
+   `pwsh scripts\serve.ps1 -BinDir bin\b13001 -Model <Qwen4 shard 1> -VerifyOnly`.
+2. Choose the abliterated Qwen4 file (ruling (c) of 2026-11-08 requires one; none fits
+   the card yet). Put it in a folder `models\qwen4-35b-a3b<suffix>\` and add every shard
+   to `models/manifest.json` (path, repo, revision, size, sha256); give its first shard
+   `"default": true` and set the OrcaRouter entry to `false`. Check with
+   `pwsh scripts\install.ps1 -VerifyModels`.
+3. In `scripts/serve.ps1`: point the `-Model` default and `$defaultModel` at that first
+   shard, and make the server folder b13001, either with `-BinDir` defaulting to
+   `bin\b13001` or by reinstalling `bin\` with b13001 (an explicit `-BinDir bin`; only
+   after the old default and fallback have been run on it). Decide the new fallback:
+   the KV, MTP and template rules key on `$defaultModel` and `$fallbackModel`, so a Qwen3.8 file that is neither
+   gets q8_0 KV unless `-KvType q4_0` is passed. Update the help text, README, SETUP
+   section 9 and `config/models.md` to match.
+4. Update the tests: the whole-line and KV/MTP cases in `install_verify_test.py`, and
+   `make_repo` in `resilience_test.py` (it creates the default model file and writes
+   release `test-stub`, which the b13001 check refuses for a Qwen4 default).
+5. Nothing to re-register: the logon task runs `serve.ps1` with its defaults plus
+   `-LogFile`. Restart with `pwsh scripts\stop.ps1`, then `Start-ScheduledTask`.
+6. Roll back: revert the step 3 and 4 commit and restart the same way. Unless step 3
+   reinstalled `bin\`, it still holds b11868, and the old default stays in the
+   manifest, so nothing is reinstalled or downloaded.
+
+Still UNVERIFIED:
+
+- The current default and the fallback have never run on b13001 (Model test 4 changed
+  model and engine together).
+- VRAM headroom with desktop apps open: Model test 4 left 0.8 to 1.2 GB with them
+  closed, so a normal desktop may push layers to the CPU.
+- Any abliterated Qwen4 file: fit, quality, refusals, tool calls, and whether the
+  patched template suits it.
+- `serve.ps1` has not started a server from `-BinDir` or with the new template file;
+  only `-PrintArgs` and `-VerifyOnly` ran, in tests with fake binaries. Its line
+  differs from the Model test 4 line in order, in `--jinja` left to its default (on, per
+  b13001 `--help`) and in `--no-webui` (b13001 `--help` lists it beside `--no-ui`); the
+  template differs from the tested copy only in its header comment and the patch
+  comment's wording.
+- `install.ps1 -LlamaRelease b13001` has only run with `-WhatIf` (pins found, asset
+  names as published); the download, extract and its digest checks have not run.
+- At start `serve.ps1` hashes only the `-m` file (shard 1 of a split GGUF);
+  `install.ps1 -VerifyModels` covers every shard.
 
 ## Status 2026-10-25 (detail, updated through 2026-10-26)
 

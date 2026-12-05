@@ -1757,13 +1757,22 @@ find the necessary environment variables to replace the Node version"). Drop
 ## 9. Switching models
 
 `serve.ps1` parameters: `-Model`, `-Ctx`, `-Port`, `-NCpuMoe`, `-KvType`, `-Alias`,
-`-ChatTemplateFile`, `-WithMmproj`, `-ExtraArgs`, `-ExtraArgLine`, `-LogFile`.
+`-ChatTemplateFile`, `-WithMmproj`, `-ExtraArgs`, `-ExtraArgLine`, `-LogFile`, `-BinDir`
+(the folder llama-server.exe runs from, relative to the repo root; default `bin`).
 
 - `-Model` is a local `.gguf` path (relative to the repo root) or a Hugging Face
   `repo:quant`, which `llama-server -hf` downloads on first run.
-- KV rule: q4_0 only for the default and fallback files, q8_0 for any other `-Model`,
-  unless you pass `-KvType`. MTP rule: only the fallback gets MTP, at `-Ctx 65536` or
-  below.
+- KV rule: q4_0 only for the default and fallback files and any file in a folder
+  `models\qwen4-35b-a3b*`, q8_0 for any other `-Model`, unless you pass `-KvType`. MTP
+  rule: only the fallback gets MTP, at `-Ctx 65536` or below.
+- Qwen4 rule (prepared, not the default; ROADMAP "Switching the default to Qwen4"): a
+  file in a folder `models\qwen4-35b-a3b*` gets
+  `config\chat-templates\qwen4-35b-a3b.jinja` and needs llama.cpp b13001 or later;
+  `serve.ps1` refuses an older release, so pass `-BinDir bin\b13001` after running,
+  from the repo root,
+  `pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001`.
+  Any folder under `models\` whose name starts with `qwen4-35b-a3b` matches, a `.bak`
+  copy such as `models\qwen4-35b-a3b.bak\` included.
 - Template rule: the Saluki, ISTA GSQ-RCO and Orca Uncensored GGUFs need
   `config\chat-templates\qwen3.8-27b.jinja`, or Claude Code gets HTTP 500 "System
   message must be at the beginning."; the default gets it too, and its own embedded

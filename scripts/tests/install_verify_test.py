@@ -57,10 +57,25 @@ FAKES = {'llama-server.exe': b'fake llama-server.exe\n',
          'llama-server-impl.dll': b'fake impl dll\n'}
 
 
-def serve_tree(tmp, root, tag=None, fake_pins=False, entry=True, sha=None, size=None):
-    """A temp tree: serve.ps1, install.ps1 (its server pins replaced by the fakes' when
-    fake_pins), fake bin/llama-server.exe and -impl.dll, a fake GGUF and a scratch
-    manifest listing it (entry=False: listing another file)."""
+def release_span(inst, release):
+    """(start, end) of the body of release's table in install.ps1's $pinned."""
+    m = re.search(r"'" + re.escape(release) + r"'\s*=\s*@\{(.*?)\n\s*\}", inst, re.S)
+    return m.span(1) if m else (0, 0)
+
+
+def release_pins(inst, release):
+    """{name: sha256} of the server binaries pinned for release in install.ps1."""
+    a, b = release_span(inst, release)
+    return dict(re.findall(r"'(llama-server(?:-impl)?\.(?:exe|dll))'\s*=\s*'([0-9a-f]{64})'",
+                           inst[a:b]))
+
+
+def serve_tree(tmp, root, tag=None, fake_pins=False, entry=True, sha=None, size=None,
+               pin_releases=('b11868',)):
+    """A temp tree: serve.ps1, install.ps1 (the server pins of each release in
+    pin_releases replaced by the fakes' when fake_pins), fake bin/llama-server.exe and
+    -impl.dll, a fake GGUF and a scratch manifest listing it (entry=False: listing
+    another file)."""
     t = os.path.join(tmp, 'repo')
     for d in ('scripts', 'bin', 'logs', 'models/test'):
         os.makedirs(os.path.join(t, d), exist_ok=True)
@@ -72,8 +87,10 @@ def serve_tree(tmp, root, tag=None, fake_pins=False, entry=True, sha=None, size=
             f.write(data)
         if fake_pins:
             digest = hashlib.sha256(data).hexdigest()
-            inst = re.sub(r"('" + re.escape(name) + r"'\s*=\s*')[0-9a-f]{64}'",
-                          lambda m: m.group(1) + digest + "'", inst)
+            for rel in pin_releases:
+                a, b = release_span(inst, rel)
+                inst = inst[:a] + re.sub(r"('" + re.escape(name) + r"'\s*=\s*')[0-9a-f]{64}'",
+                                         lambda m: m.group(1) + digest + "'", inst[a:b]) + inst[b:]
     with open(os.path.join(t, 'scripts', 'install.ps1'), 'w', encoding='utf-8', newline='') as f:
         f.write(inst)
     if tag:
@@ -119,15 +136,19 @@ def serve_checks(root, check):
     inst_path = os.path.join(root, 'scripts', 'install.ps1')
     with open(inst_path, encoding='utf-8') as f:
         inst = f.read()
-    pins = dict(re.findall(r"'(llama-server(?:-impl)?\.(?:exe|dll))'\s*=\s*'([0-9a-f]{64})'", inst))
-    check(set(pins) == set(FAKES), f'install.ps1 server pins: {pins}')
+    pins = release_pins(inst, 'b11868')
+    check(set(pins) == set(FAKES), f'install.ps1 b11868 server pins: {pins}')
+    pins13 = release_pins(inst, 'b13001')
+    check(set(pins13) == set(FAKES) and not set(pins.values()) & set(pins13.values()),
+          f'install.ps1 b13001 server pins: {pins13}')
     pin_exe = pins.get('llama-server.exe', '?')
-    for name, pin in pins.items():
-        b = os.path.join(root, 'bin', name)
-        if os.path.isfile(b):
-            check(sha256(b) == pin, f'bin/{name} differs from its pin')
-        else:
-            print(f'SKIP bin/{name}: not on disk')
+    for sub, rel_pins in (('', pins), ('b13001', pins13)):
+        for name, pin in rel_pins.items():
+            b = os.path.join(root, 'bin', sub, name)
+            if os.path.isfile(b):
+                check(sha256(b) == pin, f'bin/{sub + "/" if sub else ""}{name} differs from its pin')
+            else:
+                print(f'SKIP bin/{sub + "/" if sub else ""}{name}: not on disk')
     z = os.path.join(root, 'bin', '.download', LLAMA_ZIP)
     if os.path.isfile(z):
         with zipfile.ZipFile(z) as zf:
@@ -149,6 +170,33 @@ def serve_checks(root, check):
         rc, out = pwsh_file(inst_path, '-VerifyZip', other)
         want(rc != 0 and 'No pinned SHA256' in out, '-VerifyZip on an unpinned name must throw',
              rc, out)
+        bad13 = os.path.join(tmp, 'llama-b13001-bin-win-cuda-13.5-x64.zip')
+        shutil.copy(bad, bad13)
+        rc, out = pwsh_file(inst_path, '-LlamaRelease', 'b13001', '-VerifyZip', bad13)
+        want(rc != 0 and 'SHA256 mismatch' in out and 'e51be2be232505f4' in out,
+             '-VerifyZip -LlamaRelease b13001 on a wrong zip must throw with the b13001 pin', rc, out)
+        rc, out = pwsh_file(inst_path, '-VerifyZip', bad13)
+        want(rc != 0 and 'No pinned SHA256' in out,
+             '-VerifyZip without -LlamaRelease must not take the b13001 pins', rc, out)
+    # W1: a release other than the default needs -BinDir, refused before any fetch or
+    # extract (-SkipVerify -SkipVerifyAck -WhatIf: no network, nothing written); on a copy
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, 'repo', 'scripts'))
+        ip = os.path.join(tmp, 'repo', 'scripts', 'install.ps1')
+        shutil.copy(inst_path, ip)
+        dry = ('-SkipVerify', '-SkipVerifyAck', '-WhatIf')
+        rc, out = pwsh_file(ip, '-LlamaRelease', 'b13001', '-Cuda', '13.5', *dry)
+        want(rc != 0 and 'pass -BinDir' in out and 'bin\\b13001' in out,
+             'install -LlamaRelease b13001 without -BinDir must refuse', rc, out)
+        alt = os.path.join(tmp, 'repo', 'bin', 'b13001')
+        rc, out = pwsh_file(ip, '-LlamaRelease', 'b13001', '-Cuda', '13.5', '-BinDir', alt, *dry)
+        want(rc == 0 and 'pass -BinDir' not in out, 'install -LlamaRelease b13001 -BinDir: no refusal',
+             rc, out)
+        for extra in ((), ('-LlamaRelease', 'b11868')):
+            rc, out = pwsh_file(ip, *extra, *dry)
+            want(rc == 0 and 'pass -BinDir' not in out, f'install {extra}: the default release must '
+                 'not need -BinDir', rc, out)
+        check(not os.path.exists(os.path.join(tmp, 'repo', 'bin')), 'install -WhatIf wrote bin')
     if os.path.isfile(z):
         rc, out = pwsh_file(inst_path, '-VerifyZip', z)
         want(rc == 0 and 'SHA256 OK (pinned)' in out, '-VerifyZip on the real zip', rc, out)
@@ -162,6 +210,8 @@ def serve_checks(root, check):
         rc, out = serve(t, '-VerifyOnly')
         want(rc != 0 and 'matches no release pinned' in out and fake_exe in out and pin_exe in out,
              'serve: unpinned exe without a tag must refuse with both hashes', rc, out)
+        want('and bin\\llama-release.txt is absent;' in out,
+             'serve: without -BinDir the refusal keeps the bin\\llama-release.txt text (N2)', rc, out)
         no_key(t, 'serve -VerifyOnly')
     with tempfile.TemporaryDirectory() as tmp:  # tag b11868, exe differs from its pin
         t = serve_tree(tmp, root, tag='b11868')
@@ -480,6 +530,165 @@ def serve_checks(root, check):
                      f'serve -PrintArgs, {what}: want {kv} KV and {"" if has_mtp else "no "}MTP'
                      f'{" and " + repr(need) if need else ""}', rc, out)
 
+    # The default and fallback launch lines, whole (the Qwen4 preparation of 2026-12-05
+    # must not change them)
+    if dflt and fb:
+        with tempfile.TemporaryDirectory() as tmp:
+            t = serve_tree(tmp, root)
+            os.makedirs(os.path.join(t, 'config', 'chat-templates'))
+            open(os.path.join(t, 'config', 'chat-templates', 'qwen3.8-27b.jinja'), 'w').close()
+            for p in (dflt.group(1), fb.group(1)):
+                os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
+                open(os.path.join(t, p), 'w').close()
+            for what, model, extra, tail in (
+                    ('default', dflt.group(1), [], ''),
+                    ('fallback', fb.group(1), ['-Model', fb.group(1)], ''),
+                    ('fallback at -Ctx 65536', fb.group(1), ['-Model', fb.group(1), '-Ctx', '65536'],
+                     ' --spec-type draft-mtp --spec-draft-n-max 2')):
+                port = free_port()
+                ctx = '65536' if '65536' in extra else '131072'
+                exe = os.path.join(t, 'scripts', '..', 'bin', 'llama-server.exe')
+                want_line = (
+                    f'{exe} -m {os.path.join(t, model)} -c {ctx} -fa on -ctk q4_0 -ctv q4_0 -np 1 '
+                    '--alias local --temp 0.6 --top-p 0.95 --top-k 20 --reasoning-format auto '
+                    f'--reasoning off --api-key-file {os.path.join(t, "logs", "api-key")} --no-webui '
+                    f'--metrics --host 127.0.0.1 --port {port} --no-mmproj --chat-template-file '
+                    f'{os.path.join(t, "config", "chat-templates", "qwen3.8-27b.jinja")}{tail}')
+                rc, out = pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(port),
+                                    *extra, '-PrintArgs')
+                want(rc == 0 and out.strip() == want_line,
+                     f'serve -PrintArgs, {what}: the launch line changed; want {want_line}', rc, out)
+
+    # Qwen4 (prepared 2026-12-05): a local file in a folder models\qwen4-35b-a3b* gets q4_0
+    # KV, the qwen4 template and no MTP; only the folder counts, not the file name
+    tpl4 = os.path.join(root, 'config', 'chat-templates', 'qwen4-35b-a3b.jinja')
+    check(os.path.isfile(tpl4), 'config/chat-templates/qwen4-35b-a3b.jinja missing')
+    if os.path.isfile(tpl4):
+        with open(tpl4, 'rb') as f:
+            raw = f.read()
+        check(b'\r' not in raw and raw.isascii() and raw.count(b'raise_exception(') > 0
+              and b'enable_thinking=false with reasoning_effort=' not in raw.split(b'-#}', 1)[1]
+              and raw.count(b"{#- lis patch: enable_thinking=false wins over a request's "
+                            b"reasoning_effort -#}") == 1,
+              'qwen4-35b-a3b.jinja: LF, ASCII, the one raise replaced by the lis patch comment')
+    q4 = 'models\\qwen4-35b-a3b\\UD-IQ2_XS\\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf'
+    q4b = 'models\\qwen4-35b-a3b-abliterated\\any-name.gguf'
+    q4file = 'models\\test\\qwen4-35b-a3b.gguf'
+    with tempfile.TemporaryDirectory() as tmp:
+        t = serve_tree(tmp, root)
+        os.makedirs(os.path.join(t, 'config', 'chat-templates'))
+        for n in ('qwen3.8-27b.jinja', 'qwen4-35b-a3b.jinja', 'other.jinja'):
+            open(os.path.join(t, 'config', 'chat-templates', n), 'w').close()
+        for p in (q4, q4b, q4file):
+            os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
+            open(os.path.join(t, p), 'w').close()
+        mtp = ' --spec-type draft-mtp --spec-draft-n-max 2'
+        for what, extra, kv, tpl in (
+                ('stock shard 1', ['-Model', q4], 'q4_0', 'qwen4-35b-a3b.jinja'),
+                ('stock shard 1 at -Ctx 65536', ['-Model', q4, '-Ctx', '65536'], 'q4_0',
+                 'qwen4-35b-a3b.jinja'),
+                ('another qwen4-35b-a3b* folder', ['-Model', q4b], 'q4_0', 'qwen4-35b-a3b.jinja'),
+                ('-KvType q8_0', ['-Model', q4, '-KvType', 'q8_0'], 'q8_0', 'qwen4-35b-a3b.jinja'),
+                ('an explicit template', ['-Model', q4, '-ChatTemplateFile',
+                                          'config\\chat-templates\\other.jinja'], 'q4_0', 'other.jinja'),
+                ('a file named qwen4 outside such a folder', ['-Model', q4file], 'q8_0', None)):
+            rc, out = pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(free_port()),
+                                *extra, '-PrintArgs')
+            line = next((ln for ln in out.splitlines() if 'llama-server.exe -m ' in ln), '')
+            has_tpl = (line.count('--chat-template-file ') == 1 and line.endswith(tpl)) if tpl \
+                else '--chat-template-file' not in line
+            want(rc == 0 and f' -ctk {kv} -ctv {kv} ' in line and has_tpl and mtp not in line,
+                 f'serve -PrintArgs, Qwen4 {what}: want {kv} KV, template {tpl}, no MTP', rc, out)
+
+    # Qwen4 needs llama.cpp b13001+: an older or unknown release refuses before the model
+    # hash; -BinDir serves from a b13001 folder beside bin\, which is still checked
+    def qwen4_tree(tmp, tag, pin_releases=('b11868',)):
+        t = serve_tree(tmp, root, tag=tag, fake_pins=True, pin_releases=pin_releases)
+        os.makedirs(os.path.join(t, 'config', 'chat-templates'))
+        open(os.path.join(t, 'config', 'chat-templates', 'qwen4-35b-a3b.jinja'), 'w').close()
+        open(os.path.join(t, 'config', 'chat-templates', 'qwen3.8-27b.jinja'), 'w').close()
+        os.makedirs(os.path.join(t, os.path.dirname(q4)))
+        open(os.path.join(t, q4), 'w').close()
+        return t
+
+    def serve4(t, *extra):
+        return pwsh_file(os.path.join(t, 'scripts', 'serve.ps1'), '-Port', str(free_port()),
+                         '-Model', q4, '-ModelManifest', 'models/test-manifest.json', *extra)
+    # an unpinned tag runs on an unpinned exe here: on a pinned one it refuses (W2, below)
+    for what, tag, rels in (('tag b11868', 'b11868', ('b11868',)),
+                            ('no tag, exe pinned for b11868', None, ('b11868',)),
+                            ('tag test-stub', 'test-stub', ()), ('tag b13000', 'b13000', ())):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = qwen4_tree(tmp, tag, pin_releases=rels)
+            rc, out = serve4(t, '-VerifyOnly')
+            rel = tag or 'b11868'
+            want(rc != 0 and 'needs llama.cpp b13001 or later' in out and f'release {rel}.' in out
+                 and 'model sha256' not in out and 'no entry for' not in out,
+                 f'serve -VerifyOnly, Qwen4 on {what}: must refuse before the model check', rc, out)
+            rc, out = serve(t, '-VerifyOnly')
+            want(rc == 0 and 'b13001' not in out,
+                 f'serve -VerifyOnly, another model on {what}: no engine refusal', rc, out)
+    with tempfile.TemporaryDirectory() as tmp:
+        t = qwen4_tree(tmp, 'b11868', pin_releases=('b11868', 'b13001'))
+        alt = os.path.join(t, 'bin', 'b13001')
+        os.makedirs(alt)
+        for name, data in FAKES.items():
+            with open(os.path.join(alt, name), 'wb') as f:
+                f.write(data)
+        with open(os.path.join(alt, 'llama-release.txt'), 'w') as f:
+            f.write('b13001\n')
+        rc, out = serve4(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
+        want(rc == 0 and 'binaries match the b13001 pins' in out and 'WARNING no entry for' in out,
+             'serve -VerifyOnly -BinDir bin\\b13001, Qwen4: must pass on b13001', rc, out)
+        rc, out = serve4(t, '-VerifyOnly')
+        want(rc != 0 and 'needs llama.cpp b13001 or later' in out,
+             'serve -VerifyOnly, Qwen4 without -BinDir: bin\\ is b11868, must refuse', rc, out)
+        rc, out = serve(t, '-VerifyOnly')
+        want(rc == 0 and 'binaries match the b11868 pins' in out,
+             'serve -VerifyOnly, no -BinDir: bin\\ must still be checked', rc, out)
+        rc, out = serve4(t, '-PrintArgs', '-BinDir', 'bin\\b13001')
+        want(rc == 0 and out.startswith(os.path.join(alt, 'llama-server.exe') + ' -m '),
+             'serve -PrintArgs -BinDir: the exe must come from that folder', rc, out)
+        with open(os.path.join(alt, 'llama-server-impl.dll'), 'ab') as f:
+            f.write(b'x')
+        rc, out = serve4(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
+        want(rc != 0 and 'llama-server-impl.dll sha256' in out and 'pinned for b13001' in out,
+             'serve -VerifyOnly -BinDir: a b13001 dll mismatch must refuse', rc, out)
+        rc, out = serve4(t, '-PrintArgs', '-BinDir', 'bin\\nowhere')
+        want(rc != 0 and 'llama-server.exe not found in' in out and 'nowhere' in out,
+             'serve -BinDir: a folder without llama-server.exe must throw', rc, out)
+
+    # W2: a tag with no pin on an exe pinned for another release refuses (a hand-written
+    # b99999 on b11868 binaries must not let Qwen4 start on b11868)
+    with tempfile.TemporaryDirectory() as tmp:
+        t = qwen4_tree(tmp, 'b99999')
+        for what, run in (('Qwen4', serve4), ('another model', serve)):
+            rc, out = run(t, '-VerifyOnly')
+            want(rc != 0 and 'says release b99999' in out and 'pinned for b11868' in out
+                 and 'tag and binary disagree' in out,
+                 f'serve -VerifyOnly, {what}, tag b99999 on the b11868 exe: must refuse', rc, out)
+    # W3: -BinDir takes pinned releases only (without it an unpinned release still warns,
+    # S-O1 above); N2: its refusals name that folder's llama-release.txt
+    with tempfile.TemporaryDirectory() as tmp:
+        t = qwen4_tree(tmp, None, pin_releases=())
+        alt = os.path.join(t, 'bin', 'b13001')
+        os.makedirs(alt)
+        for name, data in FAKES.items():
+            with open(os.path.join(alt, name), 'wb') as f:
+                f.write(data)
+        with open(os.path.join(alt, 'llama-release.txt'), 'w') as f:
+            f.write('b99999\n')
+        for what, run in (('Qwen4', serve4), ('another model', serve)):
+            rc, out = run(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
+            want(rc != 0 and 'no llama-server.exe pin for release b99999' in out
+                 and '-BinDir takes pinned releases only' in out,
+                 f'serve -VerifyOnly -BinDir, {what}: an unpinned release must refuse', rc, out)
+        os.remove(os.path.join(alt, 'llama-release.txt'))
+        rc, out = serve(t, '-VerifyOnly', '-BinDir', 'bin\\b13001')
+        want(rc != 0 and 'matches no release pinned' in out
+             and os.path.join(alt, 'llama-release.txt') + ' is absent;' in out,
+             'serve -VerifyOnly -BinDir: the refusal must name that folder (N2)', rc, out)
+
 
 def main():
     args = sys.argv[1:]
@@ -538,9 +747,14 @@ def main():
     inst_path = os.path.join(root, 'scripts', 'install.ps1')
     inst = open(inst_path, encoding='utf-8').read()
     pins = dict(re.findall(r"'([\w.-]+\.zip)'\s*=\s*'([0-9a-f]{64})'", inst))
-    for name in ('llama-b11868-bin-win-cuda-13.4-x64.zip', 'cudart-llama-bin-win-cuda-13.4-x64.zip'):
+    check(re.search(r"\[string\]\$LlamaRelease = 'b11868'", inst) is not None,
+          'install.ps1 -LlamaRelease must still default to b11868')
+    for sub, name in (('', 'llama-b11868-bin-win-cuda-13.4-x64.zip'),
+                      ('', 'cudart-llama-bin-win-cuda-13.4-x64.zip'),
+                      ('b13001', 'llama-b13001-bin-win-cuda-13.5-x64.zip'),
+                      ('b13001', 'cudart-llama-bin-win-cuda-13.5-x64.zip')):
         check(name in pins, f'install.ps1 has no pinned SHA256 for {name}')
-        z = os.path.join(root, 'bin', '.download', name)
+        z = os.path.join(root, 'bin', sub, '.download', name)
         if name in pins and os.path.isfile(z):
             check(sha256(z) == pins[name], f'{name} on disk differs from the pin')
         elif name in pins:

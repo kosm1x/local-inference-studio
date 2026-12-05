@@ -53,8 +53,9 @@ and, unless `-LisFull`, the lean set (7 tools, no MCP, one-model policy; ruling 
 saves about 9,172 prompt tokens against `-LisFull` in the same cwd, 9,560 before the
 2026-10-25 policy block, measured before the loop guards (+101 tokens), while absolute
 sizes vary by a few hundred tokens with the cwd path). KV rule: `serve.ps1` uses
-q4_0 only for this file and the default and q8_0 for any other `-Model` (the KV those
-rows were benched with) unless `-KvType` is passed.
+q4_0 only for this file, the default and any file in a folder `models/qwen4-35b-a3b*`,
+and q8_0 for any other `-Model` (the KV those rows were benched with) unless `-KvType`
+is passed.
 
 Pins: `models/manifest.json` holds each local file's HF repo, revision (commit), byte
 size and SHA256; for the default file, revision
@@ -105,8 +106,10 @@ Full table and reasons: ROADMAP "Model test 3 results".
 Tested 2026-12-04 (operator request): Qwen4-35B-A3B STOCK, unsloth/Qwen4-35B-A3B-GGUF
 UD-IQ2_XS (two shards, 12.95 GB core plus 11.52 GB embedding table read from disk;
 sha256 equal to the LFS hashes, revision `85a51187`; 35B MoE, 3B active, Apache-2.0).
-NOT ADOPTED and not in the manifest: it is not abliterated, and the pinned b11868
-cannot load it (ran on the official b13001 prebuilt kept outside the repo). At 131072
+NOT ADOPTED: it is not abliterated, and the pinned b11868 cannot load it (ran on the
+official b13001 prebuilt kept outside the repo). In the manifest since 2026-12-05 with
+`"default": false`; a switch is prepared, not done (ROADMAP "Switching the default to
+Qwen4"). At 131072
 with `-ctk q4_0 -ctv q4_0` it sits fully on the GPU: 117.97 tok/s decode, 4,062 ms
 prefill at 20K, tools 20 of 20, VRAM peak 15,587 MB, loop 3 of 3 in 16.9 s (thinking
 off, patched template). No quant of the OBLITERATED edit fits the card yet. Full table

@@ -21,6 +21,12 @@
   llama-server-impl.dll from the pinned zip: scripts/serve.ps1 reads them (as data) and
   refuses to start a server whose binaries differ.
 
+  b13001 is pinned too (Qwen4-35B-A3B needs it). -LlamaRelease b13001 -Cuda 13.5 -BinDir
+  bin\b13001, run from the repo root, installs it beside the pinned release: the zips,
+  the extract and llama-release.txt all go under -BinDir, and bin\ itself is not touched
+  (bin\b13001 is gitignored with bin\). serve.ps1 -BinDir bin\b13001 then runs it. A
+  release other than b11868 without -BinDir is refused before anything is fetched.
+
   Models are NOT downloaded here. `llama-server -hf <repo>:<quant>` (scripts/serve.ps1)
   fetches the GGUF on first run into its own cache, and docs/SETUP.md step 4 downloads
   the default file with `hf download`. -VerifyModels checks every file listed in
@@ -33,6 +39,8 @@
   pwsh scripts/install.ps1 -VerifyModels
 .EXAMPLE
   pwsh scripts/install.ps1 -VerifyZip bin\.download\llama-b11868-bin-win-cuda-13.4-x64.zip
+.EXAMPLE
+  pwsh scripts/install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001 -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -83,14 +91,24 @@ $downloadDir = Join-Path $BinDir '.download'
 # machine, 2026-10-30; the security audit of that day found both equal to the digests
 # the GitHub API published for b11868. The two server binaries (checked by serve.ps1 at
 # each start): Get-FileHash of the entries in that pinned llama zip, equal to the files
-# in bin\ on the reference machine, 2026-11-04. Keep this hashtable constants only:
-# serve.ps1 reads it with SafeGetValue.
+# in bin\ on the reference machine, 2026-11-04. b13001 (CUDA 13.5; Qwen4-35B-A3B needs
+# it, docs/ROADMAP.md "Switching the default to Qwen4"; not installed by default): the
+# two zips as downloaded on 2026-12-04, sha256sum equal to the digests the GitHub API
+# published for b13001 when checked on 2026-12-05; the two server binaries hashed from
+# the entries in that llama zip, equal to the copies unpacked outside the repo. Keep
+# this hashtable constants only: serve.ps1 reads it with SafeGetValue.
 $pinned = @{
     'b11868' = @{
         'llama-b11868-bin-win-cuda-13.4-x64.zip' = '6b39772ceb8668e8e53af792fe6847c2c7ed7ec459c650c7531425974be8cccf'
         'cudart-llama-bin-win-cuda-13.4-x64.zip' = '738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668'
         'llama-server.exe' = '0b5f7fc8060b1cc00b5c06b525783f46c881bc1c31fb63478eb7a9fce92d7bed'
         'llama-server-impl.dll' = '91db23f499045a241c4fc7cedc7d2c42824b33c27c82ad7afa0900c01c9af428'
+    }
+    'b13001' = @{
+        'llama-b13001-bin-win-cuda-13.5-x64.zip' = 'e51be2be232505f4c94e715af428cb72d948cc605b04d8acd87701941086ffd0'
+        'cudart-llama-bin-win-cuda-13.5-x64.zip' = 'c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba'
+        'llama-server.exe' = '76879d7c484255deead3b62537b6ef74064affb0c9fe41f0eb74215982a53378'
+        'llama-server-impl.dll' = '8521ebcef32e7ed9244b576e32ec30b782c64b753233acb5d089753c7405041a'
     }
 }
 
@@ -110,6 +128,11 @@ if ($VerifyZip) {
         Write-Host "SHA256 OK (pinned): $name"
     }
     return
+}
+
+# Another release must not unpack over the pinned one in bin\: it needs its own -BinDir.
+if ($LlamaRelease -ne 'b11868' -and -not $PSBoundParameters.ContainsKey('BinDir')) {
+    throw "-LlamaRelease $LlamaRelease is not the default release (b11868) and would unpack over bin\; pass -BinDir (for example bin\$LlamaRelease)."
 }
 
 # llama.cpp releases publish no .sha256 sidecars; the GitHub API exposes each

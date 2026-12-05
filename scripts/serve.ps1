@@ -76,16 +76,32 @@
   which one llama-server honours (last wins?) is UNVERIFIED. -Model is a
   Hugging Face "repo:quant" (passed as -hf, downloaded on first run) or a local .gguf
   path (passed as -m; relative to the repo root; a missing file throws). -KvType
-  defaults to q4_0 for the default and the fallback model files only and to q8_0 for
-  any other -Model (the KV the other rows were benched with); an explicit -KvType always
-  wins. Both files were measured at 131072 with q4_0 KV: the fallback all-GPU (Phase
-  3d), the default whole-card only (14,736 of 16,376 MiB, Model test 2; its layer split
-  is UNVERIFIED).
+  defaults to q4_0 for the default and the fallback model files and any local file in a
+  folder models/qwen4-35b-a3b* (Qwen4 below), and to q8_0 for any other -Model (the KV
+  the other rows were benched with); an explicit -KvType always wins. Both files were
+  measured at 131072 with q4_0 KV: the fallback all-GPU (Phase 3d), the default
+  whole-card only (14,736 of 16,376 MiB, Model test 2; its layer split is UNVERIFIED).
+  Qwen4 (prepared, not the default; docs/ROADMAP.md "Switching the default to Qwen4"): a
+  local -Model in a folder models/qwen4-35b-a3b* (any file name, so a later abliterated
+  quant qualifies) also defaults -ChatTemplateFile to
+  config/chat-templates/qwen4-35b-a3b.jinja (the stock template answers HTTP 500 to
+  every Claude Code request with --reasoning off), runs without MTP, and refuses to
+  start unless the llama-server release is b13001 or later (the pinned b11868 cannot
+  load it). The release is the one the binary check below settles on (llama-release.txt
+  in the bin folder, else the pinned release the exe matches); a tag that is not
+  b<number> counts as too old. -PrintArgs skips that check like the others. The stock
+  UD-IQ2_XS was measured at 131072 with q4_0 KV all-GPU on b13001 with desktop apps
+  closed (Model test 4). The model hash below covers the -m file only (shard 1 of a
+  split GGUF); scripts/install.ps1 -VerifyModels checks every listed shard.
+  -BinDir (relative to the repo root; default bin) runs llama-server.exe from another
+  folder, such as a b13001 install kept beside the pinned one in bin\b13001; the binary
+  check below applies to that folder and its own llama-release.txt.
   -ChatTemplateFile (relative to the repo root) is passed as --chat-template-file; it
   defaults to config/chat-templates/qwen3.8-27b.jinja when the model is under
   models/qwen3.8-27b-gsq-rco or models/qwen3.8-27b-uncensored (the orcarouter and ISTA
   GGUFs embed the stock template, which rejects Claude Code's second system message with
-  HTTP 500; the default embeds another one, untested).
+  HTTP 500; the default embeds another one, untested), and to
+  config/chat-templates/qwen4-35b-a3b.jinja for Qwen4 (above).
   MTP (--spec-type draft-mtp --spec-draft-n-max 2) is added for the fallback model file
   only, at -Ctx 65536 or below, unless -NoMtp; the default and any other -Model run
   without it at every -Ctx (the default's MTP head is present but UNVERIFIED here). The
@@ -113,7 +129,9 @@
   pinned release while that file is absent, refuses the start and prints both hashes,
   and so does a missing install.ps1 or a $pinned table that cannot be read. A release
   with no exe pin in install.ps1, or a pinned release with no pin for the dll, warns
-  and goes on, so an upgrade is not blocked. Other DLLs (llama.dll, llama-common.dll,
+  and goes on, so an upgrade is not blocked; with -BinDir passed it refuses instead. A
+  tag with no exe pin on an exe pinned for another release refuses (tag and binary
+  disagree). Other DLLs (llama.dll, llama-common.dll,
   ggml, CUDA) are not checked. A local -Model listed in models/manifest.json
   (-ModelManifest, relative to the repo root) is hashed at most once per boot: when
   logs/model-verify.json holds the same boot time (Win32_OperatingSystem
@@ -169,6 +187,7 @@ param(
     [switch]$PrintArgs,
     [switch]$SkipModelVerify,
     [string]$ModelManifest = 'models\manifest.json',
+    [string]$BinDir = '',
     [string[]]$ExtraArgs = @(),
     [string]$ExtraArgLine = '',
     [string]$LogFile = '',
@@ -204,7 +223,11 @@ if ($Web) {
     if ($loud) { throw "-Web keeps the server log at -lv 3 or lower; refused: $($loud -join ', ')" }
 }
 
-$binDir = Join-Path $PSScriptRoot '..\bin'
+# -BinDir is relative to the repo root; without it the exe path is the same as before.
+# Passed, it is the opt-in path: an unpinned release there refuses instead of warning.
+$strictBin = [bool]$BinDir
+$binDir =if ($BinDir) { [IO.Path]::GetFullPath($BinDir, [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))) }
+    else { Join-Path $PSScriptRoot '..\bin' }
 $exe = Join-Path $binDir 'llama-server.exe'
 if (-not (Test-Path $exe)) { throw "llama-server.exe not found in $binDir. Run scripts/install.ps1 first." }
 
@@ -237,12 +260,20 @@ try {
     }
     $defaultModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf', $repoRoot)
     $fallbackModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf', $repoRoot)
-    if (-not $PSBoundParameters.ContainsKey('KvType') -and $Model -ne $defaultModel -and $Model -ne $fallbackModel) { $KvType = 'q8_0' }
+    # Qwen4-35B-A3B: any local file in a folder models\qwen4-35b-a3b* (stock or a later
+    # abliterated quant) gets q4_0 KV, its patched template and needs llama.cpp b13001+.
+    $modelsDir = [IO.Path]::GetFullPath('models', $repoRoot) + '\'
+    $qwen4 = $source -eq '-m' -and $Model.StartsWith($modelsDir, 'OrdinalIgnoreCase') -and
+        $Model.Substring($modelsDir.Length) -match '^qwen4-35b-a3b[^\\]*\\'
+    $minBuild = if ($qwen4) { 13001 } else { 0 }
+    if (-not $PSBoundParameters.ContainsKey('KvType') -and $Model -ne $defaultModel -and $Model -ne $fallbackModel -and
+        -not $qwen4) { $KvType = 'q8_0' }
     if (-not $ChatTemplateFile -and $source -eq '-m' -and
         (@('models\qwen3.8-27b-gsq-rco', 'models\qwen3.8-27b-uncensored') | Where-Object {
             $Model.StartsWith([IO.Path]::GetFullPath($_, $repoRoot) + '\', 'OrdinalIgnoreCase') })) {
         $ChatTemplateFile = 'config\chat-templates\qwen3.8-27b.jinja'
     }
+    if (-not $ChatTemplateFile -and $qwen4) { $ChatTemplateFile = 'config\chat-templates\qwen4-35b-a3b.jinja' }
     if ($ChatTemplateFile) {
         $ChatTemplateFile = [IO.Path]::GetFullPath($ChatTemplateFile, $repoRoot)
         if (-not (Test-Path -LiteralPath $ChatTemplateFile -PathType Leaf)) { throw "Chat template not found: $ChatTemplateFile" }
@@ -279,7 +310,8 @@ try {
     # Supply-chain checks (security audit S-O1, S-O2). Each returns 'ok', 'marker', 'warn'
     # or 'refuse' and a message. $pinned is read from install.ps1 as data: SafeGetValue
     # evaluates constants only and runs no code.
-    function Test-ServerBinary([string]$BinDir, [string]$InstallScript) {
+    function Test-ServerBinary([string]$BinDir, [string]$InstallScript, [int]$MinBuild = 0,
+            [bool]$Strict = $false) {
         $have = [ordered]@{}
         foreach ($n in 'llama-server.exe', 'llama-server-impl.dll') {
             $p = Join-Path $BinDir $n
@@ -300,18 +332,34 @@ try {
         $exe = $have['llama-server.exe']
         $tag = Join-Path $BinDir 'llama-release.txt'
         $release = "$(Get-Content -LiteralPath $tag -TotalCount 1 -ErrorAction Ignore)".Trim()
+        $match = @($pinned.Keys | Where-Object { $pinned[$_]['llama-server.exe'] -eq $exe })[0]
         if (-not $release) {
-            $release = @($pinned.Keys | Where-Object { $pinned[$_]['llama-server.exe'] -eq $exe })[0]
+            $release = $match
             if (-not $release) {
                 $pins = @($pinned.Keys | ForEach-Object { "$_ $($pinned[$_]['llama-server.exe'])" }) -join '; '
                 return 'refuse', ("llama-server.exe sha256 $exe matches no release pinned in scripts/install.ps1 " +
-                    "($(if ($pins) { $pins } else { 'no pins found' })) and bin\llama-release.txt is absent; " +
+                    "($(if ($pins) { $pins } else { 'no pins found' })) and " +
+                    "$(if ($Strict) { $tag } else { 'bin\llama-release.txt' }) is absent; " +
                     'after an upgrade by hand write its release tag there')
             }
         }
         $pin = $pinned[$release]
-        if (-not ($pin -and $pin['llama-server.exe'])) {
-            return 'warn', "no llama-server.exe pin for release $release in scripts/install.ps1; not checked (sha256 $exe)"
+        $unpinned = -not ($pin -and $pin['llama-server.exe'])
+        # A tag with no pin on a pinned exe: tag and binary disagree, so no check can trust the tag.
+        if ($unpinned -and $match) {
+            return 'refuse', ("$tag says release $release, but llama-server.exe sha256 $exe is the one pinned " +
+                "for $match in scripts/install.ps1; tag and binary disagree")
+        }
+        # The release tag (bNNNNN) is the build number; anything else counts as too old.
+        if ($MinBuild -and -not ($release -match '^b(\d+)$' -and [int]$Matches[1] -ge $MinBuild)) {
+            return 'refuse', ("this model needs llama.cpp b$MinBuild or later; the llama-server in $BinDir is " +
+                "release $release. Install b$MinBuild beside the pin (docs/ROADMAP.md, 'Switching the default " +
+                "to Qwen4') and pass -BinDir")
+        }
+        if ($unpinned) {
+            $msg = "no llama-server.exe pin for release $release in scripts/install.ps1; not checked (sha256 $exe)"
+            if ($Strict) { return 'refuse', "$msg; -BinDir takes pinned releases only" }
+            return 'warn', $msg
         }
         $bad = @($have.Keys | Where-Object { $pin[$_] -and $pin[$_] -ne $have[$_] } |
                 ForEach-Object { "$_ sha256 $($have[$_]), pinned for $release $($pin[$_])" })
@@ -362,7 +410,7 @@ try {
         Write-ServeLog "serve.ps1: $(if ($Result[0] -eq 'warn') { 'WARNING ' })$($Result[1])"
     }
     if (-not $PrintArgs) {
-        Confirm-Check { Test-ServerBinary $binDir (Join-Path $PSScriptRoot 'install.ps1') }
+        Confirm-Check { Test-ServerBinary $binDir (Join-Path $PSScriptRoot 'install.ps1') $minBuild $strictBin }
         if ($source -ne '-m') { Confirm-Check { 'warn', "model hash not checked: $Model is an -hf download" } }
         elseif ($SkipModelVerify) { Confirm-Check { 'warn', 'model hash check skipped (-SkipModelVerify)' } }
         else {

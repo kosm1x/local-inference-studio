@@ -4511,6 +4511,13 @@ def main():
              ('1', 'curl -s -L -d x http://127.0.0.1/', None),           # -L: a redirect off-host
              ('1', 'curl -s --location -d x http://127.0.0.1/', None),
              ('1', 'curl -sL -d x http://127.0.0.1/', None)]
+    # the container's model check via the host's server gets no decision in either profile
+    # (curl_ok reads only 127.0.0.1/localhost), so claude-local.ps1's container policy gives
+    # no such check: the model name is in the prompt
+    hdi = ("curl -sS http://host.docker.internal:8080/props -H 'Authorization: Bearer local'"
+           " | grep -o '\"model_path\":\"[^\"]*\"'")
+    runs += [(env, c, None) for env in (None, '1')
+             for c in (hdi, "curl -sS http://host.docker.internal:8080/props -H 'Authorization: Bearer local'")]
     try:
         for env, cmd, want in runs:
             if env is None:

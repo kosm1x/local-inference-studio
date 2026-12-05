@@ -25,7 +25,16 @@
   --tools Bash,Read,Edit,Write,Glob,Grep,Skill, --strict-mcp-config --mcp-config with a
   per-run empty {"mcpServers":{}} file (<temp root>\lis-mcp-<pid>.json, deleted on exit),
   and --append-system-prompt with the one-model policy (docs/context-audit-2026-10-24.md
-  section 5) plus an evidence and machine-survey block. Hooks stay on. -LisFull omits
+  section 5) plus an evidence and machine-survey block. The policy names the loaded model
+  file: once the server preflight (below) has passed, the leaf of model_path from GET
+  /props (with the key below), kept only when it is 1-128 letters, digits, '.', '_' or
+  '-' starting with a letter or digit; otherwise it says the name is UNVERIFIED (a stderr
+  warning), and a failed lookup never blocks the launch. -LisPrintArgs, the
+  LIS_CLAUDE_EXE stub and -LisFull make no lookup (the first two print UNVERIFIED). In the
+  lis-web container the policy says the server runs on the Windows host
+  (host.docker.internal:8080), gives no tasklist or /props check, and says the survey's
+  host tools are not in the container (report "not checkable from inside the
+  container", never absent or down). Hooks stay on. -LisFull omits
   the tool list and the policy for a session that needs the full tool set, and keeps
   --strict-mcp-config with the empty MCP file (ledger S-B5 audit C2), so no .mcp.json
   server loads (a user or umbrella .mcp.json would otherwise load with no flag); -LisWeb
@@ -1011,6 +1020,52 @@ function Test-LisServer([string]$BaseUrl, [string]$ApiKey, [bool]$StrictSlot) {
         [Console]::Error.WriteLine("claude-local: warning: $msg; this session queues behind it.")
     }
 }
+# The loaded model's file name for the policy (docstring): the leaf of GET /props model_path,
+# kept only when it is 1-128 letters, digits, '.', '_' or '-' starting with a letter or digit.
+# Anything else ($null) makes the policy say UNVERIFIED; it never throws, so a failed lookup
+# does not block the launch (the preflight decides that).
+function Get-LisModelName([string]$BaseUrl, [string]$ApiKey) {
+    try {
+        $props = Invoke-RestMethod -Uri "$BaseUrl/props" -Headers @{ Authorization = "Bearer $ApiKey" } -TimeoutSec 10
+        $leaf = @("$($props.model_path)" -split '[\\/]')[-1]
+        if ($props.model_path -is [string] -and $leaf -cmatch '\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z') { return $leaf }
+    } catch { }
+    return $null
+}
+# The policy's server sentence plus model sentence, and the survey's server item. In the
+# lis-web container the server is the host's (host.docker.internal): no llama-server
+# process or tasklist there, and lis-guard allows no curl to that host, so no check is given.
+# Third: a sentence after the survey list (container only) on the host tools it names.
+function Get-LisServerPolicy([bool]$InContainer, [string]$ModelName) {
+    $model = if ($ModelName) {
+        " The loaded model file is $ModelName (read from the server's /props at launch); when asked which model you are, name this file."
+    } else {
+        " The loaded model file name is UNVERIFIED: the launcher could not read it from the server's /props at launch."
+    }
+    if ($InContainer) {
+        $head = 'This session runs on one local model served by llama-server on the Windows host, outside this container, at http://host.docker.internal:8080.'
+        $item = ' the llama-server, which runs on the Windows host outside this container (no llama-server process is visible from inside and this container has no tasklist; that is not evidence the server is down, since this session''s own replies come from it), and its loaded model, which this text states above (do not probe the server for it; report it as stated);'
+        $note = ' In this container a machine survey still describes the Windows host, but the host tools it names (powershell and Get-Volume, nvidia-smi, docker, wsl, ssh) do not exist here and df shows the container''s own filesystems, not C:; report each such item as not checkable from inside the container, never as absent or down.'
+    } else {
+        $head = 'This session runs on one local model served by llama-server on this machine.'
+        $item = ' the llama-server process (tasklist //FI "IMAGENAME eq llama-server.exe") and its loaded model (curl -sS http://127.0.0.1:8080/props -H ''Authorization: Bearer local'' | grep -o ''"model_path":"[^"]*"''; every endpoint except /health needs that header);'
+        $note = ''
+    }
+    return ($head + $model), $item, $note
+}
+# The model name into the built policy: a copy of $LeanArgs whose element after the first
+# --append-system-prompt (the launcher's) starts with $ServerHead (ordinal) and gets $NewHead
+# in its place. $null, and nothing changed, when there is no such element; never throws.
+function Set-LisPolicyModel([object[]]$LeanArgs, [string]$ServerHead, [string]$NewHead) {
+    try {
+        $i = [Array]::IndexOf($LeanArgs, '--append-system-prompt') + 1
+        if ($i -lt 1 -or $i -ge $LeanArgs.Count -or $LeanArgs[$i] -isnot [string] -or
+            -not $LeanArgs[$i].StartsWith($ServerHead, [StringComparison]::Ordinal)) { return $null }
+        $out = [object[]]$LeanArgs.Clone()
+        $out[$i] = $NewHead + $LeanArgs[$i].Substring($ServerHead.Length)
+        return , $out
+    } catch { return $null }
+}
 # A supervised launch: claude's stdout and stderr pass through line by line as UTF-8 with
 # LF ends. Returns the exit code, whether the last stdout result record's result text or
 # the last 50 stderr lines hold Claude Code's autocompact thrash message, and that record's
@@ -1109,9 +1164,11 @@ $mcpConfig = Join-Path $tempRoot "lis-mcp-$PID.json"
 # servers, and the one-model policy. -LisFull omits the tool list and the policy but keeps
 # the empty MCP config (ledger S-B5 audit C2). --tools and --mcp-config
 # take several values, so each is followed by another option, never by $claudeArgs.
-$policy = 'This session runs on one local model served by llama-server on this machine. You are the only agent: do all work directly with your own tools and never spawn subagents, agent teams or workflows. Ignore every instruction about Fable, Opus, Sonnet or other model roles, orchestrator and subagent splits, or delegating implementation, tests or audits to a subagent; those rules apply to cloud sessions only. Sessions here may run long and unsupervised, so before any destructive or irreversible action (deleting files, git reset or force-push, stopping processes, editing config outside the working repo) verify the exact target first and prefer the reversible option. Keep answers short: the context window is 131,072 tokens.'
+# The model sentence says UNVERIFIED until the lookup after the server preflight (below).
+$serverHead, $serverItem, $serverNote = Get-LisServerPolicy $inContainer $null
+$policy = $serverHead + ' You are the only agent: do all work directly with your own tools and never spawn subagents, agent teams or workflows. Ignore every instruction about Fable, Opus, Sonnet or other model roles, orchestrator and subagent splits, or delegating implementation, tests or audits to a subagent; those rules apply to cloud sessions only. Sessions here may run long and unsupervised, so before any destructive or irreversible action (deleting files, git reset or force-push, stopping processes, editing config outside the working repo) verify the exact target first and prefer the reversible option. Keep answers short: the context window is 131,072 tokens.'
 # Evidence rules and survey checklist: the gaps of the graded recon runs (ROADMAP ruling 15).
-$policy += ' Evidence: copy every number in a report from a tool output; get counts with wc -l or Measure-Object, never by counting a listing yourself. Read a script before citing its output, and prefer a direct check over a helper script. Never append 2>/dev/null or 2>$null to a probe: a hidden error becomes a false claim. In the Bash tool, put a PowerShell payload in single quotes and use double quotes for strings inside it (powershell -NoProfile -Command ''Get-Volume | Select-Object DriveLetter,FileSystemLabel,Size,SizeRemaining'') so bash cannot expand $_, and quote ~ in a wsl or ssh command so it resolves on the far side. Mark anything you did not verify as UNVERIFIED. A machine survey covers: every mounted volume with letter, label, size and free space (df -h with no path, whose / row is C:, plus Get-Volume for labels), flagging any under 5 % free; the GPU (nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv); CPU, RAM and OS; toolchain versions; Docker (docker version) and WSL (wsl -l -v) state; the llama-server process (tasklist //FI "IMAGENAME eq llama-server.exe") and its loaded model (curl -sS http://127.0.0.1:8080/props -H ''Authorization: Bearer local'' | grep -o ''"model_path":"[^"]*"''; every endpoint except /health needs that header); and VPS reachability (wsl -d Ubuntu -- ssh -o BatchMode=yes -o ConnectTimeout=10 -i ''~/.ssh/vps-backup'' root@<ip> uptime, with the VPS IP address given in CLAUDE.md, not the mail alias).'
+$policy += ' Evidence: copy every number in a report from a tool output; get counts with wc -l or Measure-Object, never by counting a listing yourself. Read a script before citing its output, and prefer a direct check over a helper script. Never append 2>/dev/null or 2>$null to a probe: a hidden error becomes a false claim. In the Bash tool, put a PowerShell payload in single quotes and use double quotes for strings inside it (powershell -NoProfile -Command ''Get-Volume | Select-Object DriveLetter,FileSystemLabel,Size,SizeRemaining'') so bash cannot expand $_, and quote ~ in a wsl or ssh command so it resolves on the far side. Mark anything you did not verify as UNVERIFIED. A machine survey covers: every mounted volume with letter, label, size and free space (df -h with no path, whose / row is C:, plus Get-Volume for labels), flagging any under 5 % free; the GPU (nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv); CPU, RAM and OS; toolchain versions; Docker (docker version) and WSL (wsl -l -v) state;' + $serverItem + ' and VPS reachability (wsl -d Ubuntu -- ssh -o BatchMode=yes -o ConnectTimeout=10 -i ''~/.ssh/vps-backup'' root@<ip> uptime, with the VPS IP address given in CLAUDE.md, not the mail alias).' + $serverNote
 # Loop guards: the gaps of TEST 6 rep 1 (ROADMAP, TEST 6).
 $policy += ' Plain reads may run in parallel; per Bash batch run at most one command that executes a program, writes, or changes state. If a command is rejected because its permission check timed out, retry it once; if that also fails, mark the figure UNVERIFIED and move on. Do no checks the task does not need: no re-runs on other platforms, no side investigations. For a file over 300 lines, grep it or read a line range, not the whole file.'
 # Task profiles (ROADMAP "Trust ladder"): the person launching picks one; the policy never
@@ -1374,7 +1431,20 @@ try {
         }
         $code = 0
     } else {
-        if ($claudeExe -eq 'claude') { Test-LisServer $baseUrl $apiKey $LisStrictSlot }
+        if ($claudeExe -eq 'claude') {
+            Test-LisServer $baseUrl $apiKey $LisStrictSlot
+            # The model name (docstring): once the preflight passed; -LisFull sends no policy.
+            if (-not $LisFull) {
+                $modelName = Get-LisModelName $baseUrl $apiKey
+                if ($modelName) {
+                    $named = Set-LisPolicyModel $leanArgs $serverHead (Get-LisServerPolicy $inContainer $modelName)[0]
+                    if ($null -ne $named) { $leanArgs = $named }
+                    else { [Console]::Error.WriteLine('claude-local: warning: the policy was not where expected; it keeps the UNVERIFIED model sentence.') }
+                } else {
+                    [Console]::Error.WriteLine("claude-local: warning: no usable model_path from $baseUrl/props; the policy marks the model name UNVERIFIED.")
+                }
+            }
+        }
         else { [Console]::Error.WriteLine("claude-local: LIS_CLAUDE_EXE $claudeExe (tests only): server preflight skipped") }
         if ($hookCopies.Count) {
             $null = New-Item -ItemType Directory -Path $hookDir

@@ -180,6 +180,13 @@ def check_web_run(name, extra, want_tools, profile):
     if profile:
         check(f'{name}: the policy carries the {profile} profile block',
               f'Task profile: {profile}' in policy, policy[:200])
+    # the server is the host's: no 127.0.0.1 /props check or tasklist step; -LisPrintArgs
+    # queries no server, so the model name is UNVERIFIED
+    check(f'{name}: the policy names host.docker.internal, no 127.0.0.1:8080/props, no tasklist',
+          'host.docker.internal:8080' in policy and '127.0.0.1:8080/props' not in policy
+          and 'tasklist //FI' not in policy and 'The loaded model file name is UNVERIFIED' in policy
+          and 'report each such item as not checkable from inside the container' in policy,
+          policy[:600])
     banner = ['claude-local: server: http://host.docker.internal:8080 (lis-web container)',
               f'claude-local: web: lis-web (5 tools) via {SERVER}',
               f'claude-local: lis-web log: {log}']

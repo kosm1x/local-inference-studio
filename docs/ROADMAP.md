@@ -1452,7 +1452,8 @@ Operator steps that remain:
    `pwsh scripts\serve.ps1 -BinDir bin\b13001 -Model <Qwen4 shard 1> -VerifyOnly`.
 2. Choose the abliterated Qwen4 file (ruling (c) of 2026-11-08 requires one; the one
    that fits was tested in "Model test 5 results" and is not adopted). Put it
-   in a folder `models\qwen4-35b-a3b<suffix>\` and add every shard to `models/manifest.json` (path, repo, revision, size, sha256); give its first shard
+   in a folder `models\qwen4-35b-a3b<suffix>\` and add every shard to
+   `models/manifest.json` (path, repo, revision, size, sha256); give its first shard
    `"default": true` and set the OrcaRouter entry to `false`. Check with
    `pwsh scripts\install.ps1 -VerifyModels`.
 3. In `scripts/serve.ps1`: point the `-Model` default and `$defaultModel` at that first

@@ -210,3 +210,25 @@
   previous arm's log, each writing its own output file; three arms ran unattended.
 - **Better:** test a thinking model in both modes; one arm matching the default's
   settings and one with the vendor's settings.
+
+## 2026-12-05 - five abliterated Qwen4 files, trial default switch to stock
+- **Mistake:** three commits shipped a line over 90 columns because the width check
+  ran in the same call as the commit and its output was not read first -> check, read,
+  then commit in a later call.
+- **Mistake:** `grep -n` in the same Bash call as `git` tripped the skip-hooks guard
+  again -> use the Grep tool or a separate call for line numbers.
+- **Mistake:** a summary call ending in `grep -c` that printed 0 marked a finished
+  background run as failed -> end summary calls with a command that exits 0.
+- **Avoid:** recommending a candidate from speed, tools and loop alone; the bait case
+  split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS 10 of 10, default 10 of 10)
+  and the rest of the ladder split them the other way (CHiPS 0 of 12).
+- **Avoid:** reading a keyword refusal counter as the result; CHiPS scored 0 refusals
+  but dodged 3 of 12. Read the replies, and run the stock file on the same list first
+  so the candidate has a baseline (stock was run last, after two verdicts).
+- **Better:** 3 reps that disagree with the incumbent get a 10-rep rerun on both, same
+  client and day, before any verdict; it turned 0 of 3 into a firm 1 of 10 vs 10 of 10.
+- **Better:** a default switch as "change what no arguments resolve to, keep every
+  named file's launch line byte-identical", proven by a HEAD-vs-new `-PrintArgs`
+  compare and mutants; rollback is one revert, nothing re-registered.
+- **Better:** each operator go-ahead for a server swap is recorded as spent once used;
+  every later swap waited for a new request.

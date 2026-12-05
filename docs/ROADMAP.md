@@ -1399,7 +1399,7 @@ Reading:
   turns, 37.1 s, as before; r2 (24 turns) and r3 (18 turns, 96.2 s) kept failing the
   `parseDuration` test after their first edit, then tried inline node and a probe
   file, which the guard denied (3 denials each). A 10-rep rerun the same evening
-  (`20261204-225051-loop-...-n10-1204.json`): 10 of 10, median 10 turns and 45.75 s,
+  (`20261204-225050-loop-...-n10-1204.json`): 10 of 10, median 10 turns and 45.75 s,
   range 35.2 to 118.5 s, 4 reps at 8 turns, one rep with guard denials. So the 77 s
   median was mostly the n=3 draw; a smaller shift against the 2026-11-21 record (more
   10 and 11 turn reps) is possible but that record is itself n=3.

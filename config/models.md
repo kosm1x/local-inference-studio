@@ -14,18 +14,26 @@ after one discarded warm-up) and
 `bench/summary-2026-10-24.md`. Unbenched rows are the weights-only estimate.
 "lastModified" is the repo's, not the file's.
 
-Trial default since 2026-12-05 (operator order that day, for a few days; ROADMAP
-"Switching the default to Qwen4", "Trial switch"): the STOCK Qwen4-35B-A3B UD-IQ2_XS
+Local files since 2026-12-06: only the two stock Qwen4 shards. That day the operator
+had every other model file deleted (the four Qwen3.8 files, the Gemma 4 31B ARA-heretic
+file and gpt-oss-20b) and their `models/manifest.json` entries removed. The text and
+the "Local file" column below keep their paths as the record of what was measured;
+none of those files is on disk, and each needs a fresh download (pinned revisions are
+in the git history of the manifest) before its `-Model` line runs.
+
+Default since 2026-12-05 (a trial ordered by the operator that day, ruled late the same
+day to stay until an abliterated Qwen4 quant strong enough is found; ROADMAP
+"Switching the default to Qwen4", "Model test 6 results"): the STOCK Qwen4-35B-A3B
+UD-IQ2_XS
 file (tested 2026-12-04, below), shard 1
 `models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`, on
 llama.cpp b13001 from `bin\b13001`, ctx 131072, KV q4_0, chat template
 `config/chat-templates/qwen4-35b-a3b.jinja`, no MTP, server thinking off. It is NOT
-abliterated; the order overrides ruling (c) of 2026-11-08 for the trial only. Roll
-back: revert the trial commit and restart; the ruled default below is unchanged when
-passed as `-Model`.
+abliterated; the ruling sets ruling (c) of 2026-11-08 aside until then. The earlier
+ruled default below keeps its launch line when passed as `-Model`, once fetched again.
 
-Ruled default (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md; the
-`scripts/serve.ps1` defaults and the logon task until the trial): Qwen3.8-27B
+Earlier ruled default (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md; the
+`scripts/serve.ps1` defaults and the logon task until 2026-12-05): Qwen3.8-27B
 OrcaRouter GSQ-RCO IQ3_XXS v2.1 (RentedNoodle), local file
 `models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf`, ctx
 131072, KV q4_0, chat template `config/chat-templates/qwen3.8-27b.jinja` (`serve.ps1`
@@ -64,7 +72,7 @@ saves about 9,172 prompt tokens against `-LisFull` in the same cwd, 9,560 before
 2026-10-25 policy block, measured before the loop guards (+101 tokens), while absolute
 sizes vary by a few hundred tokens with the cwd path). KV rule: `serve.ps1` uses
 q4_0 only for this file, the ruled default and any file in a folder
-`models/qwen4-35b-a3b*` (the trial default included), and q8_0 for any other
+`models/qwen4-35b-a3b*` (the default included), and q8_0 for any other
 `-Model` (the KV those rows were benched with) unless `-KvType` is passed.
 
 Pins: `models/manifest.json` holds each local file's HF repo, revision (commit), byte

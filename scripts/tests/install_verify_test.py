@@ -768,8 +768,8 @@ def main():
             check(lines[:2] == [e['revision'], e['sha256']], f'{tag}: manifest differs from hf download metadata')
     defaults = [e for e in entries if e.get('default')]
     check(len(defaults) == 1, f'expected exactly one default entry, got {len(defaults)}')
-    check(any(e['path'] == 'models/qwen3.8-27b-uncensored/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf'
-              for e in entries), 'the OrcaRouter file (rollback target of the Qwen4 trial) must stay listed')
+    check(any(e['path'] == 'models/qwen4-35b-a3b/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf'
+              for e in entries), 'shard 2 of the default must stay listed (-VerifyModels checks every shard)')
     serve = open(os.path.join(root, 'scripts', 'serve.ps1'), encoding='utf-8').read()
     m = re.search(r"\[string\]\$Model\s*=\s*'([^']+)'", serve)
     dm = re.search(r"\$defaultModel\s*=\s*\[IO\.Path\]::GetFullPath\('([^']+)'", serve)

@@ -36,6 +36,7 @@ Constraints for agents working in this repo:
   `python -I scripts/tests/resilience_test.py`,
   `python -I scripts/tests/claude_settings_test.py`,
   `python -I scripts/tests/install_verify_test.py`,
+  `python -I scripts/tests/model_sweep_test.py`,
   `python -I scripts/tests/lisweb_test.py` (its container half needs Docker and the
   lis-web image),
   `node --test web/test/*.test.mjs` (the lis-web MCP server; needs

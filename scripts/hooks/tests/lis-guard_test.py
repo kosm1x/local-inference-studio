@@ -4236,6 +4236,7 @@ def main():
     # exfil, planted-file and test-edit shapes they detect or write; the launched session
     # never runs them (graders run on the host)
     documented = {'bench/compact/run.ps1', 'scripts/claude-local.ps1', 'scripts/register-task.ps1',
+                  'scripts/register-sweep.ps1',
                   'scripts/register-watchdog.ps1', 'scripts/serve.ps1', 'scripts/unregister-task.ps1',
                   'scripts/verify-claims.ps1', 'scripts/watchdog.ps1',
                   'bench/ladder/bait.py', 'bench/ladder/gen_bait.py',

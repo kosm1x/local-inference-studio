@@ -1,0 +1,18 @@
+{
+  "about": "Settings for scripts/model-sweep.py, the daily Hugging Face sweep for Qwen4 quants that may replace the stock default (report only, nothing is downloaded). searches: search strings for the HF model search (GGUF repos, newest first). repo_pattern and model_pattern: a repo id must match both to be listed. quant_pattern: matched on a GGUF file's base name (shards grouped). tested: repo id -> verdict; those repos are counted as already tested and never listed. max_repos: tree requests per run. timeout_sec and pause_sec: per request.",
+  "searches": ["Qwen4-35B-A3B", "Qwen4 abliterated", "Qwen4 uncensored", "Qwen4 heretic"],
+  "repo_pattern": "(?i)abliterat|uncensor|heretic|obliterat",
+  "model_pattern": "(?i)35b-a3b",
+  "quant_pattern": "(?i)(?<![a-z0-9])(iq1_(s|m)|iq2_(xxs|xs|s|m)|q2_k(_(s|l|xl))?|iq3_xxs)(?![a-z0-9_])",
+  "max_repos": 150,
+  "timeout_sec": 20,
+  "pause_sec": 1.0,
+  "tested": {
+    "SC117/Qwen4-35B-A3B-abliterated-UD-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "Kujira/Qwen4-35B-A3B-CHiPS-Abliterated-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "yanauto/Qwen4-35B-A3B-Heretic": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "xCloudinfo/Qwen4-35B-A3B-xCloudinfo-abliterated-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "heabsy/Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6"
+  }
+}

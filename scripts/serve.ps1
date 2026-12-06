@@ -3,21 +3,22 @@
 .SYNOPSIS
   Run llama-server (Anthropic /v1/messages on 127.0.0.1) from bin/ (Qwen4: bin/b13001).
 .DESCRIPTION
-  TRIAL DEFAULT since 2026-12-05 (operator order, for some days; docs/ROADMAP.md
-  "Switching the default to Qwen4", "Trial switch"): with no -Model this serves the
+  DEFAULT since 2026-12-05 (operator ruling; docs/ROADMAP.md "Switching the default to
+  Qwen4"): with no -Model this serves the
   STOCK Qwen4-35B-A3B UD-IQ2_XS, shard 1
   models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf, from
   bin\b13001 (llama.cpp b13001) at -c 131072 with q4_0 KV,
   config/chat-templates/qwen4-35b-a3b.jinja, no MTP and the same sampling, reasoning and
-  other flags as the line below. The stock file is NOT abliterated: the order overrides
-  ruling (c) of 2026-11-08 for the trial only. The OrcaRouter file below keeps its
-  launch line when passed as -Model (no -BinDir). Roll back: revert the trial commit,
-  then run scripts/stop.ps1 and
-  Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server.
-  Ruled command line before the trial (Model test 2 ruling of 2026-11-08 22:27 in
+  other flags as the line below. The stock file is NOT abliterated: the ruling overrides
+  ruling (c) of 2026-11-08 until an abliterated Qwen4 quant strong enough is found.
+  The Qwen3.8 files below were removed from the reference machine on 2026-12-06; their
+  -Model launch lines (no -BinDir) still work if a file is fetched again (the pinned
+  revisions are in the git history of models/manifest.json). Such a file is no longer
+  listed in the manifest, so its hash is not checked: serve.ps1 warns and goes on.
+  Ruled command line before Qwen4 (Model test 2 ruling of 2026-11-08 22:27 in
   docs/ROADMAP.md, on top of rulings 6 and 14; ruling 14 of 2026-10-25 reverted ruling
   12's 65536 + MTP):
-  the local RentedNoodle Qwen3.8-27B-OrcaRouter-GSQ-RCO IQ3_XXS v2.1 file (the default
+  the RentedNoodle Qwen3.8-27B-OrcaRouter-GSQ-RCO IQ3_XXS v2.1 file (the default
   until then, the orcarouter Qwen3.8-27B-Uncensored IQ3_XXS, is the fallback) at
   -c 131072 with q4_0 KV,
   --chat-template-file config/chat-templates/qwen3.8-27b.jinja and no MTP,
@@ -94,7 +95,7 @@
   two Qwen3.8 files were measured at 131072 with q4_0 KV: the fallback all-GPU (Phase
   3d), the OrcaRouter file whole-card only (14,736 of 16,376 MiB, Model test 2; its
   layer split is UNVERIFIED).
-  Qwen4 (the trial default above; docs/ROADMAP.md "Switching the default to Qwen4"): a
+  Qwen4 (the default above; docs/ROADMAP.md "Switching the default to Qwen4"): a
   local -Model in a folder models/qwen4-35b-a3b* (any file name, so a later abliterated
   quant qualifies) also defaults -ChatTemplateFile to
   config/chat-templates/qwen4-35b-a3b.jinja (the stock template answers HTTP 500 to
@@ -124,7 +125,8 @@
   fallback fits all-GPU at 65536 with q4_0 KV and MTP (Phase 3e), so `-Ctx 65536` turns
   it on there. The fallback at the default -Ctx (131072) skips it silently; an explicit
   -Ctx above 65536 skips it with a warning (pass -NoMtp to silence it), since MTP there
-  is expected to push layers to CPU. The fallback starts with scripts/stop.ps1, then
+  is expected to push layers to CPU. Once its file is fetched again, the fallback starts
+  with scripts/stop.ps1, then
   `serve.ps1 -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf -LogFile logs\llama-server.log`.
   -ExtraArgs (string[]) is passed through verbatim, one element per argument, so a
   value with spaces stays whole; use it from inside pwsh. `pwsh -File` hands

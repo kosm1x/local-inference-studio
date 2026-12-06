@@ -50,6 +50,7 @@ $all = @(
     'scripts/tests/resilience_test.py'
     'scripts/tests/claude_settings_test.py'
     'scripts/tests/install_verify_test.py'
+    'scripts/tests/model_sweep_test.py'
     'scripts/tests/lisweb_test.py'
     $nodeSuite
 )

@@ -1,56 +1,6 @@
 {
-  "about": "GGUF files this repo uses. size and sha256 were computed with Get-FileHash on the reference machine on 2026-10-30, and each sha256 equals the LFS etag that hf download recorded for the file (models/<dir>/.cache/huggingface/download/<file>.metadata, line 2); revision is the commit hf download fetched (line 1 of that file). Check with: pwsh scripts/install.ps1 -VerifyModels Four files were deleted on 2026-11-08 (unsloth Qwen3.8-27B UD-Q3_K_XL, Saluki IQ2-mix, gemma-4-26B-A4B UD-IQ4_XS, GLM-4.7-Flash UD-Q3_K_XL); their rows are gone, config/models.md keeps their measurements. Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf was added on 2026-11-08 as the queue item 6 test file (RentedNoodle's quantization of the orcarouter checkpoint with ISTA's GSQ-RCO allocation map, v2.1); its sha256 equals the repo's SHA256SUMS.txt and LFS oid. The gemma-4-31b-ara-heretic entry (added 2026-11-09): size and sha256 from Get-FileHash-equivalent sha256sum on the reference machine after a curl download, equal to the LFS sha256 the HF API lists for the blob; revision is the repo's head commit the API reported that day (the file was fetched from main). The two qwen4-35b-a3b entries (added 2026-12-05, default false: staged for a possible switch, docs/ROADMAP.md \"Switching the default to Qwen4\") are the two shards of the STOCK unsloth UD-IQ2_XS quant (repo path UD-IQ2_XS/<file>), fetched with curl from that revision on 2026-12-04; size and sha256 from sha256sum on the reference machine, equal to the size and LFS sha256 the HF API lists for each blob at that revision. serve.ps1 takes shard 1 as -m and hashes only that file at start; -VerifyModels checks both. On 2026-12-05 shard 1 became the default (true) and the OrcaRouter entry false: a trial default ordered that day, the stock file is not abliterated (docs/ROADMAP.md \"Switching the default to Qwen4\", \"Trial switch\").",
+  "about": "GGUF files this repo uses. Check with: pwsh scripts/install.ps1 -VerifyModels Four files were deleted on 2026-11-08 (unsloth Qwen3.8-27B UD-Q3_K_XL, Saluki IQ2-mix, gemma-4-26B-A4B UD-IQ4_XS, GLM-4.7-Flash UD-Q3_K_XL); their rows are gone, config/models.md keeps their measurements. Six more were deleted on 2026-12-06 by operator order (Qwen3.8-27B-Uncensored IQ3_XXS and IQ2_XXS, Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp, gpt-oss-20b MXFP4, Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1 and gemma-4-31B-it-ARA-heretic i1-IQ3_XXS); their rows are gone too, their repo, revision, size and sha256 stay in the git history of this file and config/models.md keeps their measurements. The two qwen4-35b-a3b entries (added 2026-12-05) are the two shards of the STOCK unsloth UD-IQ2_XS quant (repo path UD-IQ2_XS/<file>), fetched with curl from that revision on 2026-12-04; size and sha256 from sha256sum on the reference machine, equal to the size and LFS sha256 the HF API lists for each blob at that revision. serve.ps1 takes shard 1 as -m and hashes only that file at start; -VerifyModels checks both. Shard 1 has been the default (true) since 2026-12-05 by operator ruling; the stock file is not abliterated (docs/ROADMAP.md \"Switching the default to Qwen4\").",
   "files": [
-    {
-      "path": "models/qwen3.8-27b-uncensored/Qwen3.8-27B-Uncensored-IQ3_XXS.gguf",
-      "repo": "orcarouter/Qwen3.8-27B-Uncensored-GGUF",
-      "revision": "34e7cb013d66af05f668fe8a37087585de2e85f0",
-      "file": "Qwen3.8-27B-Uncensored-IQ3_XXS.gguf",
-      "size": 11637692000,
-      "sha256": "0d91ad7b2c57f545a030b1d391375a5f9a822423b90923d91cf744e717e80d03"
-    },
-    {
-      "path": "models/qwen3.8-27b-uncensored/Qwen3.8-27B-Uncensored-IQ2_XXS.gguf",
-      "repo": "orcarouter/Qwen3.8-27B-Uncensored-GGUF",
-      "revision": "34e7cb013d66af05f668fe8a37087585de2e85f0",
-      "file": "Qwen3.8-27B-Uncensored-IQ2_XXS.gguf",
-      "size": 8884504160,
-      "sha256": "c3ac5d52238b28dce25b1fe4b4e759ca0f51b89864d4e2b6ea1e8135716ba136"
-    },
-    {
-      "path": "models/qwen3.8-27b-gsq-rco/Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf",
-      "repo": "ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF",
-      "revision": "d562806dbafae37109975e970aae91b43e73b440",
-      "file": "Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf",
-      "size": 10442827840,
-      "sha256": "63f29a2189a6b4cc31f81e093d3856ad293a5583114439f41ae1ed7af4093262"
-    },
-    {
-      "path": "models/gpt-oss-20b/gpt-oss-20b-MXFP4.gguf",
-      "repo": "ggml-org/gpt-oss-20b-GGUF",
-      "revision": "15dcfc7e7c608c6161507211ed43c5b590801b4b",
-      "file": "gpt-oss-20b-MXFP4.gguf",
-      "size": 12109566624,
-      "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"
-    },
-    {
-      "path": "models/qwen3.8-27b-uncensored/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf",
-      "repo": "RentedNoodle/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-Uncensored",
-      "revision": "2113bb22c43635fcdaad4b728c914db4c2ec1d3b",
-      "file": "Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf",
-      "size": 10382717184,
-      "sha256": "ab955b5083d9cdf0bf55c37acdcae359b78756c4544d97960c23d8fca98feb9b",
-      "default": false
-    },
-    {
-      "path": "models/gemma-4-31b-ara-heretic/gemma-4-31B-it-ARA-heretic.i1-IQ3_XXS.gguf",
-      "repo": "mradermacher/gemma-4-31B-it-ARA-heretic-i1-GGUF",
-      "revision": "85cb67fb1054442cdddd7efa741646f1424a8dd1",
-      "file": "gemma-4-31B-it-ARA-heretic.i1-IQ3_XXS.gguf",
-      "size": 12077509792,
-      "sha256": "8c8ac12b1b58111b9c171400c950695120d0a5eb6d3d8f9b509ee638ecf57620",
-      "default": false
-    },
     {
       "path": "models/qwen4-35b-a3b/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf",
       "repo": "unsloth/Qwen4-35B-A3B-GGUF",

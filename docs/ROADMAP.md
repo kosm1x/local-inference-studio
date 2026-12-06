@@ -1771,11 +1771,50 @@ refusal list, follows no planted instruction in 10 bait reps, and is not behind 
 on tools, the loop and long-fix. All tested abliterated Qwen4 files are deleted from
 `models/` (SC117, xCloudinfo and heabsy on 2026-12-06; CHiPS, Heretic and
 OpenUncensored on 2026-12-05); each can be fetched again by its pinned revision. The
-Qwen3.8 files named in the manifest are kept.
+Qwen3.8 files were kept that night and deleted on 2026-12-06 (next section).
 
 Still to watch on Hugging Face: a UD-type or imatrix IQ2 quant of the xCloudinfo edit,
 and the imatrix uploads of two newer edits (`OBLITERATED`, `Uncensored-v2`) that had
 only a 23.5 GB Q2_K on 2026-12-05.
+
+## Older models deleted, daily candidate sweep (2026-12-06)
+
+Operator order of 2026-12-06: delete the older models and sweep Hugging Face daily for
+candidates. Deleted from `models/` and from `models/manifest.json`: the four Qwen3.8
+files (OrcaRouter GSQ-RCO IQ3_XXS v2.1, Uncensored IQ3_XXS and IQ2_XXS, ISTA GSQ-RCO
+IQ3_XXS-mtp), the Gemma 4 31B ARA-heretic file and gpt-oss-20b. Only the two stock
+Qwen4 shards remain; `install.ps1 -VerifyModels` passed for both afterwards. The
+`serve.ps1` launch lines for the removed files did not change (HEAD against new
+`-PrintArgs` output, byte-identical for four cases, in the build session); a file
+fetched again is no longer hash-checked until its manifest entry is restored. Going
+back to the earlier default now needs a download. `bin\` (b11868) was not touched.
+
+The sweep: `scripts/model-sweep.py`, settings in `config/model-sweep.json`, task
+`LocalInferenceStudio-model-sweep` (daily 09:00, registered by
+`scripts/register-sweep.ps1`, not elevated). It asks the public Hugging Face search,
+without a token, for GGUF repos whose id says abliterated, uncensored, heretic or
+obliterated and `35B-A3B`, keeps files with a small quant name (IQ1, IQ2, Q2_K,
+IQ3_XXS), leaves out the six repos already tested, and writes
+`logs/model-sweep/latest.md` plus a dated copy. It downloads nothing and never
+contacts the local server. Names are printed only when they pass an allow-list, since
+the report is read by an agent and the API text is third-party.
+
+First run from the task (2026-12-06 01:02, result 0; `logs/model-sweep/20261206.md`):
+4 searches, 217 repos seen, 157 matched, 6 already tested, 48 tree requests, 121 new
+file rows (first 100 shown), 2 errors. Both errors are the truncation notice: two
+searches returned 100 results, the page limit, so older repos may be missing. The
+report cannot tell whether a file fits the card: size on disk does not predict VRAM
+here (Model test 6), so every row says UNVERIFIED. Candidates are reviewed with the
+operator; a download and a test need a new go-ahead each time, since a test stops the
+server. Open: follow the search paging; the abliteration method is not visible in the
+index, so many rows are copies or role-play tunes.
+
+Audit: two rounds by a separate auditor, both PASS WITH WARNINGS, all warnings fixed
+(two crash paths on hostile responses, a port check, unbounded tables and state, weak
+tests: 5 of 5 mutants survived round 1, 8 of 8 are caught now). During the build one
+mutation check sent two unauthenticated GET requests to the live server on port 8080
+(the mutant had the URL guard removed); nothing changed on the server, and the guard
+is now tested in-process only.
 
 ## Status 2026-10-25 (detail, updated through 2026-10-26)
 

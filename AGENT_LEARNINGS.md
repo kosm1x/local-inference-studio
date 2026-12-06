@@ -98,8 +98,6 @@
 - **Mistake** (auditor): hooks run as bare `python` with model-writable dirs first on
   PATH = fail-open; a temp dir pruned by mtime with no link check = a deletion
   primitive -> absolute interpreters, lstat, prune only state-shaped names.
-- **Avoid:** a capability without its launch flags (`--tmpfs /tmp` is noexec); a paste
-  line for a session whose last real prompt was not read.
 - **Mistake:** four build rounds on one spelling class (3-strike line) -> the allow-list
   rewrite was the fix; probe the tool itself on loopback to settle a spelling dispute.
 - **Mistake:** hand-rolled transcript counts (8 compactions, real 4) -> figures for docs
@@ -119,8 +117,6 @@
   was in flight -> read pending messages before any server start.
 - **Mistake:** ran a harness on a new template with no client-shaped request first
   (0 of 3 on a template raise) -> one real request, and read the server log on a 500.
-- **Avoid:** judging a days-old architecture by its first GGUF upload (check
-  `lastModified`); comparing with the default's figures from an older client version.
 - **Better:** an unpinned engine runs from a folder outside the repo; arms are chained
   scripts waiting on a marker line, each with its own output file, 15 s apart; rerun
   the default the same day on the same client; test a thinking model in both modes.
@@ -140,7 +136,7 @@
   by the X path itself, or name the unproven links.
 - **Avoid:** one prompt text for host and container sessions: a check that cannot run
   where the model is becomes a false "server down" report (fixed in `5c2c866`).
-## 2026-12-06 - two more abliterated Qwen4 files, stock stays the default
+## 2026-12-06 - two more abliterated Qwen4 files, older models deleted, daily sweep
 - **Mistake:** gave the operator a backslash path for the `!` prompt three times (Bash
   strips the backslashes) -> forward slashes there, or open the file for them.
 - **Mistake:** filtered model files by total size, so files that load lazily (22.8 GB
@@ -148,3 +144,7 @@
 - **Avoid:** `curl -K <(...)` with the Windows curl (unreadable): pipe to `-K -`.
 - **Better:** a secret goes from the clipboard to its file by a script that checks its
   shape and prints only the length; bait and the refusal list run first on a new file.
+- **Mistake:** a brief asked for mutation checks with no limit; the mutant without the
+  URL guard sent 2 requests to the live server -> guards are mutated in-process only.
+- **Avoid:** an API request per search hit before filtering (247 hits, cap 150); green
+  tests as proof (the auditor's 5 mutants survived 45 checks, 2 payloads crashed it).

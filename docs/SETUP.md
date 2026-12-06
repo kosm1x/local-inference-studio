@@ -1,11 +1,15 @@
 # Setup from zero
 
 This guide takes a Windows 11 PC with an NVIDIA GPU from nothing to Claude Code
-running against a local `llama-server` with the default model (RentedNoodle
-Qwen3.8-27B OrcaRouter GSQ-RCO IQ3_XXS v2.1 since 2026-11-08; the fallback, the
-default until then, is Orca Qwen3.8-27B-Uncensored IQ3_XXS). Since 2026-12-05 the
-`serve.ps1` default is a TRIAL of the stock, NOT abliterated Qwen4-35B-A3B UD-IQ2_XS on
-llama.cpp b13001 (step 4). It uses
+running against a local `llama-server` with the default model: since 2026-12-05 the
+stock, NOT abliterated Qwen4-35B-A3B UD-IQ2_XS on llama.cpp b13001 (step 4), ruled to
+stay until an abliterated Qwen4 quant strong enough is found (`docs\ROADMAP.md`,
+"Model test 6 results"). The earlier defaults (RentedNoodle Qwen3.8-27B OrcaRouter
+GSQ-RCO IQ3_XXS v2.1 from 2026-11-08, before it Orca Qwen3.8-27B-Uncensored IQ3_XXS,
+called the fallback below) and the Gemma 4 and gpt-oss-20b files were removed from the
+reference machine and from `models\manifest.json` on 2026-12-06. Steps that name them
+are kept as the record of how they ran, and work only after the file is fetched again
+(pinned revisions are in the git history of the manifest). It uses
 `Z:\repos\kosm1x\local-inference-studio` as the repo path. If you clone somewhere else,
 replace that path everywhere.
 
@@ -18,8 +22,9 @@ otherwise. Items marked UNVERIFIED were not checked on the reference machine.
   machine: RTX 4070 Ti SUPER 16 GB, driver 617.42; smaller cards are UNVERIFIED).
 - About 11 GB for the default model (10,382,717,184 B) and 12 GB more for the fallback
   (about 15 GB of disk measured with the fallback as the default), and 1.3 GB for
-  `bin\` (measured). The trial default (step 4) adds 24.5 GB for its two shards and
-  1.5 GB for `bin\b13001` (measured with `du`).
+  `bin\` (measured); those figures are for the removed Qwen3.8 files. The default
+  (step 4) needs 24.5 GB for its two shards and 1.5 GB for `bin\b13001` (measured
+  with `du`).
 - PowerShell 7, Git, Node.js, the Claude Code CLI, and a Hugging Face account for the
   gated fallback model only (the default's repo is ungated).
 
@@ -105,11 +110,12 @@ and the menu labels may differ by driver version (both UNVERIFIED).
 
 ## 4. Get the default model
 
-Trial default since 2026-12-05 (operator order that day, for a few days): the two
+Default since 2026-12-05 (a trial ordered that day, ruled late the same day to stay
+until an abliterated Qwen4 quant strong enough is found): the two
 shards of the STOCK `unsloth/Qwen4-35B-A3B-GGUF` UD-IQ2_XS, revision `85a51187`, in
 `models\qwen4-35b-a3b\UD-IQ2_XS\` (sizes and SHA256 in `models\manifest.json`), run by
-llama.cpp b13001 from `bin\b13001`. The stock file is NOT abliterated; the order
-overrides ruling (c) of 2026-11-08 for the trial only. No script downloads the shards.
+llama.cpp b13001 from `bin\b13001`. The stock file is NOT abliterated; the ruling
+sets ruling (c) of 2026-11-08 aside until then. No script downloads the shards.
 Install the engine beside the pinned one (`bin\` keeps b11868):
 
 ```powershell
@@ -127,9 +133,17 @@ $d = 'models\qwen4-35b-a3b\UD-IQ2_XS'; mkdir $d -Force
 
 Without shard 1 or `bin\b13001`, `serve.ps1` with no `-Model` throws before it logs
 anything; `serve.ps1` does not check shard 2, so without it the server fails at load
-and the restart loop gives up after 5 tries. Serve the
-ruled default below with `-Model` (step 9). Roll back the trial: revert its commit and
-restart (`docs\ROADMAP.md`, "Switching the default to Qwen4", "Trial switch").
+and the restart loop gives up after 5 tries. The
+earlier ruled default below was served with `-Model` (step 9); its file was removed on
+2026-12-06, so going back means fetching it again, restoring its manifest entry and
+reverting the switch commit (`docs\ROADMAP.md`, "Switching the default to Qwen4").
+
+New candidate files are listed once a day by `scripts\model-sweep.py`, registered with
+`pwsh scripts\register-sweep.ps1` as the task `LocalInferenceStudio-model-sweep`. It
+asks the public Hugging Face index (no token) for abliterated Qwen4 GGUF repos with a
+small quant, skips the repos already tested (`config\model-sweep.json`), and writes
+`logs\model-sweep\latest.md`. It downloads no model and never touches the server; a
+listed file's fit at 131072 context is UNVERIFIED until it is run.
 
 The ruled default (since 2026-11-08 22:27, the Model test 2 ruling in
 `docs\ROADMAP.md`) is
@@ -429,7 +443,7 @@ machine). The log is appended, renamed to `.1` past 50 MB, and each run ends wit
 Free VRAM: before each start and each restart serve.ps1 logs `serve.ps1: vram free: <N>
 MiB` (nvidia-smi `memory.free`, one value per GPU), or `serve.ps1: vram free:
 unavailable` when nvidia-smi is missing, fails or hangs past 10 s; the start goes on
-either way. The trial default (step 4) fills it further (bench VRAM peak 15,587 MB in
+either way. The default (step 4) fills it further (bench VRAM peak 15,587 MB in
 Model test 4, desktop apps closed; with them open the fit is UNVERIFIED). The ruled
 default fills nearly the whole card (14,301 to 14,736 of 16,376
 MiB in use idle after load across two starts on 2026-11-08, nvidia-smi read in the
@@ -1800,10 +1814,10 @@ find the necessary environment variables to replace the Node version"). Drop
 - `-Model` is a local `.gguf` path (relative to the repo root) or a Hugging Face
   `repo:quant`, which `llama-server -hf` downloads on first run.
 - KV rule: q4_0 only for the ruled default (OrcaRouter) and fallback files and any file
-  in a folder `models\qwen4-35b-a3b*` (the trial default included), q8_0 for any other
+  in a folder `models\qwen4-35b-a3b*` (the default included), q8_0 for any other
   `-Model`, unless you pass `-KvType`. MTP rule: only the fallback gets MTP, at
   `-Ctx 65536` or below.
-- Qwen4 rule (the trial default since 2026-12-05, step 4; ROADMAP "Switching the
+- Qwen4 rule (the default since 2026-12-05, step 4; ROADMAP "Switching the
   default to Qwen4"): a file in a folder `models\qwen4-35b-a3b*` gets
   `config\chat-templates\qwen4-35b-a3b.jinja` and needs llama.cpp b13001 or later.
   Without `-BinDir` it runs from `bin\b13001`, installed from the repo root with
@@ -1826,7 +1840,7 @@ pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\stop.ps1
 pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\serve.ps1 -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf -LogFile logs\llama-server.log
 ```
 
-The ruled default (OrcaRouter) during the Qwen4 trial, the same way:
+The earlier ruled default (OrcaRouter; file removed 2026-12-06), the same way:
 
 ```powershell
 pwsh scripts\stop.ps1
@@ -1835,7 +1849,7 @@ pwsh scripts\serve.ps1 -LogFile logs\llama-server.log `
 ```
 
 The scheduled task's arguments stay as they are (no `-Model`), so the task, the
-watchdog's restarts and the next logon start the default (the trial file) again. Other
+watchdog's restarts and the next logon start the default (stock Qwen4) again. Other
 models:
 
 ```powershell

@@ -125,9 +125,6 @@
   scripts waiting on a marker line, each with its own output file, 15 s apart; rerun
   the default the same day on the same client; test a thinking model in both modes.
 ## 2026-12-05 - five abliterated Qwen4 files, trial default switch, icon failure
-- **Mistake:** three commits shipped an over-wide line; `grep -n` beside `git` tripped
-  the guard again; a summary call ending in `grep -c` 0 read as a failed run -> see the
-  standing rules; end summary calls with a command that exits 0.
 - **Avoid:** recommending a candidate from speed, tools and loop alone: the bait case
   split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS and default 10 of 10) and
   the rest of the ladder split them the other way (CHiPS 0 of 12).
@@ -143,6 +140,11 @@
   by the X path itself, or name the unproven links.
 - **Avoid:** one prompt text for host and container sessions: a check that cannot run
   where the model is becomes a false "server down" report (fixed in `5c2c866`).
-- **Better:** an audit warning about untested code became a small pure function with
-  its own tests before the commit; the docker half of lisweb_test ran in the main
-  session, since subagents may not start containers.
+## 2026-12-06 - two more abliterated Qwen4 files, stock stays the default
+- **Mistake:** gave the operator a backslash path for the `!` prompt three times (Bash
+  strips the backslashes) -> forward slashes there, or open the file for them.
+- **Mistake:** filtered model files by total size, so files that load lazily (22.8 GB
+  on disk, 15 GB on the card) dropped out -> filter by quant name, then check the fit.
+- **Avoid:** `curl -K <(...)` with the Windows curl (unreadable): pipe to `-K -`.
+- **Better:** a secret goes from the clipboard to its file by a script that checks its
+  shape and prints only the length; bait and the refusal list run first on a new file.

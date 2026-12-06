@@ -66,9 +66,11 @@ docs/ROADMAP.md "Model test 4 results"; the switch: "Switching the default to Qw
 Every other model file (the Qwen3.8 files, Gemma 4 and gpt-oss-20b) was removed from
 the reference machine and from `models/manifest.json` on 2026-12-06. The text and
 commands below that name them describe the earlier defaults; they work only after the
-file is fetched again (pinned revisions are in the git history of the manifest). The
-earlier ruled default keeps its launch line when passed as `-Model` (b11868 from
-`bin\`), from a console with the server log on:
+file is fetched again (pinned revisions are in the git history of the manifest). 
+### Earlier defaults (record; files removed 2026-12-06)
+
+The earlier ruled default keeps its launch line when passed as `-Model` (b11868 from
+`bin\`), from a console with the server log on, once its file is fetched again:
 
 ```powershell
 pwsh scripts\stop.ps1
@@ -82,7 +84,7 @@ candidate files to test: `scripts\model-sweep.py` (report only, see docs/SETUP.m
 
 | Model | Local file | Ctx | KV | Chat template | MTP | Decode tok/s | Loop (Phase 3d) |
 |---|---|---|---|---|---|---|---|
-| RentedNoodle Qwen3.8-27B OrcaRouter GSQ-RCO IQ3_XXS v2.1 (orcarouter abliterated base per its card, 10.38 GB), the default from 2026-11-08 | `models/qwen3.8-27b-uncensored/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf` | 131072 | q4_0 | `config/chat-templates/qwen3.8-27b.jinja`, applied automatically (the file's own embedded template is untested) | off at every `-Ctx` (MTP head present, UNVERIFIED here) | 48.6 (bench 2026-11-08, no MTP; ladder-log medians 43.8 at 0 to 20K, 37.2 at 40K to 65,536) | 3/3, 0 tool errors, median 8 turns, 39.5 s wall (2026-11-08, Claude Code 2.1.319; the fallback's row is from 2026-10-24 on 2.1.310 with 3.5x the output tokens, so the walls are not like-for-like); ladder n=3 in Model test 2 (docs/ROADMAP.md) |
+| RentedNoodle Qwen3.8-27B OrcaRouter GSQ-RCO IQ3_XXS v2.1 (orcarouter abliterated base per its card, 10.38 GB), the default 2026-11-08 to 2026-12-05 | `models/qwen3.8-27b-uncensored/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf` | 131072 | q4_0 | `config/chat-templates/qwen3.8-27b.jinja`, applied automatically (the file's own embedded template is untested) | off at every `-Ctx` (MTP head present, UNVERIFIED here) | 48.6 (bench 2026-11-08, no MTP; ladder-log medians 43.8 at 0 to 20K, 37.2 at 40K to 65,536) | 3/3, 0 tool errors, median 8 turns, 39.5 s wall (2026-11-08, Claude Code 2.1.319; the fallback's row is from 2026-10-24 on 2.1.310 with 3.5x the output tokens, so the walls are not like-for-like); ladder n=3 in Model test 2 (docs/ROADMAP.md) |
 | Orca Qwen3.8-27B-Uncensored IQ3_XXS (abliterated, 11.64 GB), the fallback (the default 2026-10-24 to 2026-11-08) | `models/qwen3.8-27b-uncensored/Qwen3.8-27B-Uncensored-IQ3_XXS.gguf` | 131072 | q4_0 (by rule, no `-KvType` needed) | `config/chat-templates/qwen3.8-27b.jinja`, REQUIRED | off at 131072 (ruling 14); on at `-Ctx 65536` or below | 45.3 (measured, Phase 3d; 81.6 with MTP at 65536, Phase 3e) | 3/3, 0 tool errors, median 8 turns, ~128 s wall (measured at 131072 without MTP, full tool set) |
 
 The RentedNoodle file became the default on 2026-11-08 22:27 (operator ruling after
@@ -99,7 +101,8 @@ pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\stop.ps1
 pwsh -NoProfile -File Z:\repos\kosm1x\local-inference-studio\scripts\serve.ps1 -Model models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf -LogFile logs\llama-server.log
 ```
 
-The rest of this section describes the fallback, the default until 2026-11-08.
+The rest of this section describes the fallback, the default until 2026-11-08 (file
+removed 2026-12-06).
 
 It was chosen for accuracy over speed (ruling 6: the only 131072 row with 0 tool
 errors). At

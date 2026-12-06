@@ -1809,7 +1809,10 @@ operator; a download and a test need a new go-ahead each time, since a test stop
 server. Open: follow the search paging; the abliteration method is not visible in the
 index, so many rows are copies or role-play tunes.
 
-Audit: two rounds by a separate auditor, both PASS WITH WARNINGS, all warnings fixed
+Audit: three rounds by a separate auditor. Rounds 1 and 2 were PASS WITH WARNINGS with
+all warnings fixed; round 3 (PASS, on the pushed commit `b13f6e2`) covered the two
+round-2 fixes, which had been pushed on a green test run alone, against this repo's
+audit-before-push rule. Fixed across the rounds
 (two crash paths on hostile responses, a port check, unbounded tables and state, weak
 tests: 5 of 5 mutants survived round 1, 8 of 8 are caught now). During the build one
 mutation check sent two unauthenticated GET requests to the live server on port 8080

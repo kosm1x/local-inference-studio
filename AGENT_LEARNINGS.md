@@ -146,5 +146,5 @@
   shape and prints only the length; bait and the refusal list run first on a new file.
 - **Mistake:** a brief asked for mutation checks with no limit; the mutant without the
   URL guard sent 2 requests to the live server -> guards are mutated in-process only.
-- **Avoid:** an API request per search hit before filtering (247 hits, cap 150); green
-  tests as proof (the auditor's 5 mutants survived 45 checks, 2 payloads crashed it).
+- **Mistake:** pushed the last two audit fixes on a green suite alone -> every fix
+  round goes back to the auditor before the push (5 mutants had survived 45 checks).

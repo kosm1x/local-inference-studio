@@ -20,13 +20,11 @@ otherwise. Items marked UNVERIFIED were not checked on the reference machine.
 
 - Windows 11 and an NVIDIA GPU in the 16 GB class with a current driver (reference
   machine: RTX 4070 Ti SUPER 16 GB, driver 617.42; smaller cards are UNVERIFIED).
-- About 11 GB for the default model (10,382,717,184 B) and 12 GB more for the fallback
-  (about 15 GB of disk measured with the fallback as the default), and 1.3 GB for
-  `bin\` (measured); those figures are for the removed Qwen3.8 files. The default
-  (step 4) needs 24.5 GB for its two shards and 1.5 GB for `bin\b13001` (measured
-  with `du`).
-- PowerShell 7, Git, Node.js, the Claude Code CLI, and a Hugging Face account for the
-  gated fallback model only (the default's repo is ungated).
+- 24.5 GB for the default model's two shards (step 4), 1.5 GB for `bin\b13001` and
+  1.3 GB for `bin\` (measured with `du`). The removed Qwen3.8 files took about 11 GB
+  (10,382,717,184 B) and 12 GB.
+- PowerShell 7, Git, Node.js, the Claude Code CLI. No Hugging Face account is
+  needed for the default (its repo is ungated); the removed fallback's repo is gated.
 
 Not needed: LM Studio, Ollama, the CUDA toolkit, cmake or any compiler. llama.cpp comes
 from a prebuilt release zip.
@@ -145,7 +143,9 @@ small quant, skips the repos already tested (`config\model-sweep.json`), and wri
 `logs\model-sweep\latest.md`. It downloads no model and never touches the server; a
 listed file's fit at 131072 context is UNVERIFIED until it is run.
 
-The ruled default (since 2026-11-08 22:27, the Model test 2 ruling in
+### Earlier defaults (record; files removed 2026-12-06, not needed for the default)
+
+The earlier ruled default (2026-11-08 22:27 to 2026-12-05, the Model test 2 ruling in
 `docs\ROADMAP.md`) is
 `Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf` from the Hugging Face repo
 `RentedNoodle/Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-Uncensored` (Apache-2.0, not

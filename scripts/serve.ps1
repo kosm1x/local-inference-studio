@@ -3,14 +3,20 @@
 .SYNOPSIS
   Run llama-server (Anthropic /v1/messages on 127.0.0.1) from bin/ (Qwen4: bin/b13001).
 .DESCRIPTION
-  DEFAULT since 2026-12-05 (operator ruling; docs/ROADMAP.md "Switching the default to
-  Qwen4"): with no -Model this serves the
-  STOCK Qwen4-35B-A3B UD-IQ2_XS, shard 1
-  models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf, from
-  bin\b13001 (llama.cpp b13001) at -c 131072 with q4_0 KV,
-  config/chat-templates/qwen4-35b-a3b.jinja, no MTP and the same sampling, reasoning and
-  other flags as the line below. The stock file is NOT abliterated: the ruling overrides
-  ruling (c) of 2026-11-08 until an abliterated Qwen4 quant strong enough is found.
+  DEFAULT since 2026-12-07 (operator order: AtomicChat as default, stock as fallback;
+  docs/ROADMAP.md "Model test 7 results", its same-day comparison and proof run): with
+  no -Model this serves the ABLITERATED AtomicChat Qwen4-35B-A3B Uncensored AD-IQ2_XS,
+  one file, models\qwen4-35b-a3b-atomic\IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf,
+  from bin\b13001 (llama.cpp b13001) at -c 131072 with q4_0 KV,
+  config/chat-templates/qwen4-35b-a3b.jinja, --lazy-mode on (this file only: its tests
+  ran with it, as every single-file Qwen4 test did), no MTP and the same sampling,
+  reasoning and other flags as the line below.
+  Named fallback: the STOCK Qwen4-35B-A3B UD-IQ2_XS (NOT abliterated; the default
+  2026-12-05 to 2026-12-07). Passed as -Model, its shard 1
+  models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf gets the
+  launch line the default had until 2026-12-07 (no --lazy-mode). Roll back: revert the
+  switch commit, then run scripts/stop.ps1 and
+  Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server.
   The Qwen3.8 files below were removed from the reference machine on 2026-12-06; their
   -Model launch lines (no -BinDir) still work if a file is fetched again (the pinned
   revisions are in the git history of models/manifest.json). Such a file is no longer
@@ -189,7 +195,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Model = 'models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf',
+    [string]$Model = 'models\qwen4-35b-a3b-atomic\IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf',
     [int]$Ctx = 131072,
     [int]$Port = 8080,
     [int]$NCpuMoe = 0,
@@ -268,7 +274,9 @@ try {
         $Model = [IO.Path]::GetFullPath($Model, $repoRoot)
         if (-not (Test-Path -LiteralPath $Model -PathType Leaf)) { throw "Model file not found: $Model" }
     }
-    $defaultModel = [IO.Path]::GetFullPath('models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf', $repoRoot)
+    # The stock shard 1 (the default 2026-12-05 to 12-07, the named fallback since) keeps
+    # its launch line through the Qwen4 rules below.
+    $defaultModel = [IO.Path]::GetFullPath('models\qwen4-35b-a3b-atomic\IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf', $repoRoot)
     # The default until the Qwen4 trial of 2026-12-05; keeps its q4_0 KV when passed as -Model.
     $orcaModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-OrcaRouter-GSQ-RCO-IQ3_XXS-v2.1.gguf', $repoRoot)
     $fallbackModel = [IO.Path]::GetFullPath('models\qwen3.8-27b-uncensored\Qwen3.8-27B-Uncensored-IQ3_XXS.gguf', $repoRoot)
@@ -462,6 +470,8 @@ try {
     if ($Web) { $cmdArgs += '-lv', '3' }
     if ($NCpuMoe -gt 0) { $cmdArgs += '--n-cpu-moe', "$NCpuMoe" }
     if ($ChatTemplateFile) { $cmdArgs += '--chat-template-file', $ChatTemplateFile }
+    # The default single file was tested only with lazy mode on (Model test 7).
+    if ($Model -eq $defaultModel) { $cmdArgs += '--lazy-mode', 'on' }
     if ($Model -eq $fallbackModel -and -not $NoMtp) {
         if ($Ctx -gt 65536) {
             if ($PSBoundParameters.ContainsKey('Ctx')) { Write-Warning 'MTP skipped: only measured to fit all-GPU up to -Ctx 65536 (Phase 3e); pass -NoMtp to silence' }

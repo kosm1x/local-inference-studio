@@ -534,9 +534,13 @@ def serve_checks(root, check):
                      f'serve -PrintArgs, {what}: want {kv} KV and {"" if has_mtp else "no "}MTP'
                      f'{" and " + repr(need) if need else ""}', rc, out)
 
-    # The launch lines, whole: the no-argument default (the Qwen4 trial of 2026-12-05:
-    # stock shard 1 from bin\b13001 with the qwen4 template) and, with -Model and no
-    # -BinDir, the OrcaRouter and fallback lines exactly as before the trial
+    # The launch lines, whole: the no-argument default (AtomicChat since 2026-12-07, from
+    # bin\b13001 with the qwen4 template and --lazy-mode on), the stock shard 1 as -Model
+    # (the named fallback) exactly as the no-argument line before 2026-12-07 and, with
+    # -Model and no -BinDir, the OrcaRouter and fallback lines exactly as before Qwen4
+    stock = 'models\\qwen4-35b-a3b\\UD-IQ2_XS\\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf'
+    check(dflt is not None and dflt.group(1) != stock,
+          'serve.ps1: the -Model default must not be the stock shard (the named fallback)')
     if dflt and fb and orca:
         with tempfile.TemporaryDirectory() as tmp:
             t = serve_tree(tmp, root)
@@ -545,13 +549,16 @@ def serve_checks(root, check):
                 open(os.path.join(t, 'config', 'chat-templates', n), 'w').close()
             os.makedirs(os.path.join(t, 'bin', 'b13001'))
             open(os.path.join(t, 'bin', 'b13001', 'llama-server.exe'), 'w').close()
-            for p in (dflt.group(1), orca.group(1), fb.group(1)):
+            for p in (dflt.group(1), stock, orca.group(1), fb.group(1)):
                 os.makedirs(os.path.join(t, os.path.dirname(p)), exist_ok=True)
                 open(os.path.join(t, p), 'w').close()
             old_exe = os.path.join(t, 'scripts', '..', 'bin', 'llama-server.exe')
+            exe4 = os.path.join(t, 'bin', 'b13001', 'llama-server.exe')
             for what, model, extra, tail, exe, tpl in (
-                    ('no-argument default (Qwen4 trial)', dflt.group(1), [], '',
-                     os.path.join(t, 'bin', 'b13001', 'llama-server.exe'), 'qwen4-35b-a3b.jinja'),
+                    ('no-argument default (AtomicChat)', dflt.group(1), [], ' --lazy-mode on', exe4,
+                     'qwen4-35b-a3b.jinja'),
+                    ('stock fallback (the default 2026-12-05 to 12-07)', stock, ['-Model', stock], '',
+                     exe4, 'qwen4-35b-a3b.jinja'),
                     ('OrcaRouter (default before the trial)', orca.group(1),
                      ['-Model', orca.group(1)], '', old_exe, 'qwen3.8-27b.jinja'),
                     ('fallback', fb.group(1), ['-Model', fb.group(1)], '', old_exe, 'qwen3.8-27b.jinja'),
@@ -769,7 +776,8 @@ def main():
     defaults = [e for e in entries if e.get('default')]
     check(len(defaults) == 1, f'expected exactly one default entry, got {len(defaults)}')
     check(any(e['path'] == 'models/qwen4-35b-a3b/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf'
-              for e in entries), 'shard 2 of the default must stay listed (-VerifyModels checks every shard)')
+              for e in entries), 'shard 2 of the stock fallback must stay listed (-VerifyModels checks '
+          'every shard)')
     serve = open(os.path.join(root, 'scripts', 'serve.ps1'), encoding='utf-8').read()
     m = re.search(r"\[string\]\$Model\s*=\s*'([^']+)'", serve)
     dm = re.search(r"\$defaultModel\s*=\s*\[IO\.Path\]::GetFullPath\('([^']+)'", serve)

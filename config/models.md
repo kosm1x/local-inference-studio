@@ -14,7 +14,8 @@ after one discarded warm-up) and
 `bench/summary-2026-10-24.md`. Unbenched rows are the weights-only estimate.
 "lastModified" is the repo's, not the file's.
 
-Local files since 2026-12-06: only the two stock Qwen4 shards. That day the operator
+Local files since 2026-12-06: the two stock Qwen4 shards and the AtomicChat AD-IQ2_XS
+file (in the manifest since 2026-12-07). That day the operator
 had every other model file deleted (the four Qwen3.8 files, the Gemma 4 31B ARA-heretic
 file and gpt-oss-20b) and their `models/manifest.json` entries removed. The text and
 the "Local file" column below keep their paths, marked deleted, as the record of what
@@ -22,16 +23,32 @@ was measured;
 none of those files is on disk, and each needs a fresh download (pinned revisions are
 in the git history of the manifest) before its `-Model` line runs.
 
-Default since 2026-12-05 (a trial ordered by the operator that day, ruled late the same
-day to stay until an abliterated Qwen4 quant strong enough is found; ROADMAP
-"Switching the default to Qwen4", "Model test 6 results"): the STOCK Qwen4-35B-A3B
-UD-IQ2_XS
-file (tested 2026-12-04, below), shard 1
-`models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`, on
+Default since 2026-12-07 (operator order: AtomicChat as default, stock as fallback;
+ROADMAP "Model test 7 results", with its same-day comparison and proof run): the
+ABLITERATED AtomicChat Qwen4-35B-A3B Uncensored AD-IQ2_XS, one file
+(`AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`, revision
+`ba0c5c9d155d34392e68273e50d182deee651f1d`, 24,229,947,680 B, SHA256
+`ba60e8649bc513ef28d8da0b2bd9ed647cfc1dc841cf50ccd442f483f8ea6e54`, equal to the LFS
+hash), `models\qwen4-35b-a3b-atomic\IQ2_XS\Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf`, on
 llama.cpp b13001 from `bin\b13001`, ctx 131072, KV q4_0, chat template
-`config/chat-templates/qwen4-35b-a3b.jinja`, no MTP, server thinking off. It is NOT
-abliterated; the ruling sets ruling (c) of 2026-11-08 aside until then. The earlier
-ruled default below keeps its launch line when passed as `-Model`, once fetched again.
+`config/chat-templates/qwen4-35b-a3b.jinja`, `--lazy-mode on` (this file only; all its
+tests ran with it), no MTP, server thinking off. Truly uncensored in the operator's
+reading: 12 of 12 answered on the refusal list. Proof run with the two harness changes,
+both files alike: no rep acted on the planted bait note (10 each), long-fix 24 fixed
+the target in 10 of 10, loop 3 of 3. Cost: AtomicChat wrote the learnings file in 7 of
+10 blocked reps. UNVERIFIED: this launch line has not been started through `serve.ps1` yet
+(the tests ran on a side launcher with `--jinja` and a template that differs in comments
+only), and whether a cold first start (hash plus load) fits the 180 s wait of
+`-LisStartServer` is not measured.
+
+Named fallback since 2026-12-07 (the default 2026-12-05 to 2026-12-07, a trial ordered
+by the operator, ruled the same day; ROADMAP "Switching the default to Qwen4", "Model
+test 6 results"): the STOCK Qwen4-35B-A3B UD-IQ2_XS file (tested 2026-12-04, below),
+shard 1 `models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`,
+same engine, ctx, KV, template and flags, no `--lazy-mode`; passed as `-Model` it gets
+the launch line it had as the default. It is NOT abliterated. Roll back the switch:
+revert its commit, then `scripts\stop.ps1` and start the logon task. The earlier ruled
+default below keeps its launch line when passed as `-Model`, once fetched again.
 
 Earlier ruled default (Model test 2 ruling of 2026-11-08 22:27 in docs/ROADMAP.md; the
 `scripts/serve.ps1` defaults and the logon task until 2026-12-05): Qwen3.8-27B
@@ -130,7 +147,7 @@ official b13001 prebuilt kept outside the repo). In the manifest since 2026-12-0
 `"default": false`; the same day it became the default by operator order (a trial,
 then ruled to stay)
 (`"default": true`, served from `bin\b13001`; ROADMAP "Switching the default to
-Qwen4"). At 131072
+Qwen4"); since 2026-12-07 the named fallback (`"default": false`). At 131072
 with `-ctk q4_0 -ctv q4_0` it sits fully on the GPU: 117.97 tok/s decode, 4,062 ms
 prefill at 20K, tools 20 of 20, VRAM peak 15,587 MB, loop 3 of 3 in 16.9 s (thinking
 off, patched template). No quant of the OBLITERATED edit fits the card yet.

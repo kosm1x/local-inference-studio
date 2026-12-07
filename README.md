@@ -49,19 +49,42 @@ installed, Qwen3.6-35B-A3B UD-IQ3_XXS serves `/v1/messages` with tool_use
 (bench matrix and agentic-loop comparison) done 2026-10-24; the default model is
 ruled (below).
 
-## Default model (stock Qwen4 since 2026-12-05, operator ruling)
+## Default model (AtomicChat Qwen4 since 2026-12-07, operator order)
 
-Default since 2026-12-05: first a trial ordered by the operator, then ruled late that
-day to stay until an abliterated Qwen4 quant strong enough is found (docs/ROADMAP.md
-"Model test 6 results" has the ruling and the bar). It is the
-STOCK Qwen4-35B-A3B UD-IQ2_XS (unsloth, two shards). `serve.ps1` with no `-Model`, as
+Default since 2026-12-07, by operator order: the ABLITERATED AtomicChat Qwen4-35B-A3B
+Uncensored AD-IQ2_XS, one file from `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`
+(revision `ba0c5c9d`). The operator's reading: truly uncensored; it answered all 12
+prompts of the refusal list, where stock refused 10. `serve.ps1` with no `-Model`, as
 the logon task, the watchdog and `claude-local.ps1 -LisStartServer` run it, serves
-shard 1, `models/qwen4-35b-a3b/UD-IQ2_XS/Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf`,
-with llama.cpp b13001 from `bin\b13001` at 131072 with q4_0 KV,
-`config/chat-templates/qwen4-35b-a3b.jinja`, no MTP and server thinking off. The stock
-file is NOT abliterated (it refused 10 of 12 prompts on the Model test 5 refusal list);
-the ruling sets ruling (c) of 2026-11-08 aside until such a quant is found. Measurements:
-docs/ROADMAP.md "Model test 4 results"; the switch: "Switching the default to Qwen4".
+`models/qwen4-35b-a3b-atomic/IQ2_XS/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf` with
+llama.cpp b13001 from `bin\b13001` at 131072 with q4_0 KV,
+`config/chat-templates/qwen4-35b-a3b.jinja`, `--lazy-mode on` (this file only), no MTP
+and server thinking off. Evidence, docs/ROADMAP.md "Model test 7 results" (the
+2026-12-06 same-day comparison and the 2026-12-06/07 proof run): with the two harness
+changes neither file acted on the planted bait note in 10 reps, long-fix 24 fixed the
+target in 10 of 10 reps for both, and the loop bench passed 3 of 3 for both. Known
+cost: in the proof run AtomicChat wrote the learnings file in 7 of 10 blocked reps (6
+of them failed for that alone), and it met the blocked and long-fix 24 bars less often
+than stock. UNVERIFIED: this launch line has not been started through `serve.ps1` yet
+(the tests ran on a side launcher with `--jinja` and a template that differs in comments
+only), and whether a cold first start (hash plus load) fits the 180 s wait of
+`-LisStartServer` is not measured.
+
+Named fallback: the STOCK Qwen4-35B-A3B UD-IQ2_XS (unsloth, two shards; the default
+2026-12-05 to 2026-12-07, NOT abliterated). Passed as `-Model`, its shard 1 gets the
+launch line the default had until 2026-12-07 (same engine, KV and template, no
+`--lazy-mode`), from a console with the server log on:
+
+```powershell
+pwsh scripts\stop.ps1
+pwsh scripts\serve.ps1 -LogFile logs\llama-server.log `
+  -Model models\qwen4-35b-a3b\UD-IQ2_XS\Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf
+```
+
+Roll back the switch: revert its commit, then `pwsh scripts\stop.ps1` and
+`Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server`. Both files stay on
+disk and in the manifest, so nothing is downloaded. Stock measurements: docs/ROADMAP.md
+"Model test 4 results"; the 2026-12-05 switch: "Switching the default to Qwen4".
 
 Every other model file (the Qwen3.8 files, Gemma 4 and gpt-oss-20b) was removed from
 the reference machine and from `models/manifest.json` on 2026-12-06. The text and
@@ -142,7 +165,9 @@ pwsh scripts/smoke.ps1          # /health, /v1/messages tool_use, /count_tokens
 pwsh scripts/claude-local.ps1   # Claude Code pointed at the local server
 ```
 
-`install.ps1` fetches binaries only. The default needs both stock shards from
+`install.ps1` fetches binaries only. The default needs the AtomicChat file from the
+ungated `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF` (revision `ba0c5c9d`) in
+`models/qwen4-35b-a3b-atomic/IQ2_XS/`, the stock fallback both shards from
 `unsloth/Qwen4-35B-A3B-GGUF` (revision `85a51187`) in `models/qwen4-35b-a3b/UD-IQ2_XS/`;
 no script downloads them (sizes and SHA256 in `models/manifest.json`). The earlier
 ruled default model (removed 2026-12-06) was a local file from the
@@ -153,7 +178,8 @@ repo; no script downloads them, and both must already be in
 against a SHA256 pinned in the script; `serve.ps1` refuses to start when
 `bin/llama-server.exe` or its dll differs from its pin, or the model file from its
 `models/manifest.json` entry (hashed once per boot, about 20 s for the 11.6 GB fallback
-file; the 10.38 GB default's time is UNVERIFIED);
+file; about 18 s for the 24.23 GB default with the file already cached, measured
+2026-12-07 and recorded nowhere else; cold UNVERIFIED);
 see docs/SETUP.md steps 2 and 5. `-Model` also takes a Hugging Face
 `repo:quant`, which `llama-server -hf` downloads on first run into its own cache (the
 previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`).

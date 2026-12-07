@@ -1,10 +1,11 @@
 # Setup from zero
 
 This guide takes a Windows 11 PC with an NVIDIA GPU from nothing to Claude Code
-running against a local `llama-server` with the default model: since 2026-12-05 the
-stock, NOT abliterated Qwen4-35B-A3B UD-IQ2_XS on llama.cpp b13001 (step 4), ruled to
-stay until an abliterated Qwen4 quant strong enough is found (`docs\ROADMAP.md`,
-"Model test 6 results"). The earlier defaults (RentedNoodle Qwen3.8-27B OrcaRouter
+running against a local `llama-server` with the default model: since 2026-12-07
+(operator order) the abliterated AtomicChat Qwen4-35B-A3B Uncensored AD-IQ2_XS on
+llama.cpp b13001 (step 4), with the stock, NOT abliterated Qwen4-35B-A3B UD-IQ2_XS
+(the default from 2026-12-05) as the named fallback (`docs\ROADMAP.md`, "Model test 7
+results"). The earlier defaults (RentedNoodle Qwen3.8-27B OrcaRouter
 GSQ-RCO IQ3_XXS v2.1 from 2026-11-08, before it Orca Qwen3.8-27B-Uncensored IQ3_XXS,
 called the fallback below) and the Gemma 4 and gpt-oss-20b files were removed from the
 reference machine and from `models\manifest.json` on 2026-12-06. Steps that name them
@@ -20,11 +21,13 @@ otherwise. Items marked UNVERIFIED were not checked on the reference machine.
 
 - Windows 11 and an NVIDIA GPU in the 16 GB class with a current driver (reference
   machine: RTX 4070 Ti SUPER 16 GB, driver 617.42; smaller cards are UNVERIFIED).
-- 24.5 GB for the default model's two shards (step 4), 1.5 GB for `bin\b13001` and
+- 24.2 GB for the default model's file and 24.5 GB for the stock fallback's two shards
+  (step 4), 1.5 GB for `bin\b13001` and
   1.3 GB for `bin\` (measured with `du`). The removed Qwen3.8 files took about 11 GB
   (10,382,717,184 B) and 12 GB.
 - PowerShell 7, Git, Node.js, the Claude Code CLI. No Hugging Face account is
-  needed for the default (its repo is ungated); the removed fallback's repo is gated.
+  needed for the default or the stock fallback (both repos are ungated); the removed
+  Qwen3.8 fallback's repo is gated.
 
 Not needed: LM Studio, Ollama, the CUDA toolkit, cmake or any compiler. llama.cpp comes
 from a prebuilt release zip.
@@ -108,20 +111,34 @@ and the menu labels may differ by driver version (both UNVERIFIED).
 
 ## 4. Get the default model
 
-Default since 2026-12-05 (a trial ordered that day, ruled late the same day to stay
-until an abliterated Qwen4 quant strong enough is found): the two
-shards of the STOCK `unsloth/Qwen4-35B-A3B-GGUF` UD-IQ2_XS, revision `85a51187`, in
-`models\qwen4-35b-a3b\UD-IQ2_XS\` (sizes and SHA256 in `models\manifest.json`), run by
-llama.cpp b13001 from `bin\b13001`. The stock file is NOT abliterated; the ruling
-sets ruling (c) of 2026-11-08 aside until then. No script downloads the shards.
-Install the engine beside the pinned one (`bin\` keeps b11868):
+Default since 2026-12-07 (operator order): the abliterated AtomicChat file
+`Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf` from `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`,
+revision `ba0c5c9d`, in `models\qwen4-35b-a3b-atomic\IQ2_XS\`, served with
+`--lazy-mode on`.
+UNVERIFIED: this launch line has not been started through `serve.ps1` yet
+(the tests ran on a side launcher with `--jinja` and a template that differs in comments
+only), and whether a cold first start (hash plus load) fits the 180 s wait of
+`-LisStartServer` is not measured.
+Named fallback: the two shards of the STOCK
+`unsloth/Qwen4-35B-A3B-GGUF` UD-IQ2_XS, revision `85a51187`, in
+`models\qwen4-35b-a3b\UD-IQ2_XS\` (the default 2026-12-05 to 2026-12-07; NOT
+abliterated). Sizes and SHA256 are in `models\manifest.json`; both run on llama.cpp
+b13001 from `bin\b13001`. No script downloads them. Install the engine beside the
+pinned one (`bin\` keeps b11868):
 
 ```powershell
 pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001
 ```
 
-Fetch the two shards (how this machine got them; curl resumes with `-C -`), then check
-them with `pwsh scripts\install.ps1 -VerifyModels`:
+Fetch the default file and the two stock shards (how this machine got them, without a
+token; curl resumes with `-C -`), then check them with
+`pwsh scripts\install.ps1 -VerifyModels`:
+
+```powershell
+$u = 'https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/ba0c5c9d155d34392e68273e50d182deee651f1d'
+$d = 'models\qwen4-35b-a3b-atomic\IQ2_XS'; mkdir $d -Force
+$f = 'Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf'; curl.exe -L --fail -C - -o "$d\$f" "$u/$f"
+```
 
 ```powershell
 $u = 'https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/85a51187d937d87d799be9a10fa30732ee31432c/UD-IQ2_XS'
@@ -129,12 +146,15 @@ $d = 'models\qwen4-35b-a3b\UD-IQ2_XS'; mkdir $d -Force
 '00001','00002' | % { $f = "Qwen4-35B-A3B-UD-IQ2_XS-$_-of-00002.gguf"; curl.exe -L --fail -C - -o "$d\$f" "$u/$f" }
 ```
 
-Without shard 1 or `bin\b13001`, `serve.ps1` with no `-Model` throws before it logs
-anything; `serve.ps1` does not check shard 2, so without it the server fails at load
-and the restart loop gives up after 5 tries. The
-earlier ruled default below was served with `-Model` (step 9); its file was removed on
-2026-12-06, so going back means fetching it again, restoring its manifest entry and
-reverting the switch commit (`docs\ROADMAP.md`, "Switching the default to Qwen4").
+Without the default file or `bin\b13001`, `serve.ps1` with no `-Model` throws before
+it logs anything. For the stock fallback `serve.ps1` does not check shard 2, so without
+it the server fails at load and the restart loop gives up after 5 tries. To make stock
+the default again, revert the 2026-12-07 switch commit, then run `pwsh scripts\stop.ps1`
+and `Start-ScheduledTask -TaskName LocalInferenceStudio-llama-server`; both files stay
+in the manifest, so nothing is downloaded. The earlier ruled default below was served
+with `-Model` (step 9); its file was removed on 2026-12-06, so going back means
+fetching it again, restoring its manifest entry and reverting the switch commit
+(`docs\ROADMAP.md`, "Switching the default to Qwen4").
 
 New candidate files are listed once a day by `scripts\model-sweep.py`, registered with
 `pwsh scripts\register-sweep.ps1` as the task `LocalInferenceStudio-model-sweep`. It
@@ -443,8 +463,9 @@ machine). The log is appended, renamed to `.1` past 50 MB, and each run ends wit
 Free VRAM: before each start and each restart serve.ps1 logs `serve.ps1: vram free: <N>
 MiB` (nvidia-smi `memory.free`, one value per GPU), or `serve.ps1: vram free:
 unavailable` when nvidia-smi is missing, fails or hangs past 10 s; the start goes on
-either way. The default (step 4) fills it further (bench VRAM peak 15,587 MB in
-Model test 4, desktop apps closed; with them open the fit is UNVERIFIED). The ruled
+either way. The default (step 4) fills it further (bench VRAM peak 15,372 MB in
+Model test 7; the stock fallback 15,587 MB in Model test 4, desktop apps closed; with
+them open the fit is UNVERIFIED). The ruled
 default fills nearly the whole card (14,301 to 14,736 of 16,376
 MiB in use idle after load across two starts on 2026-11-08, nvidia-smi read in the
 session; bench VRAM peak 14,465 MB the same night; the fallback left 858 MiB of
@@ -1846,9 +1867,10 @@ find the necessary environment variables to replace the Node version"). Drop
   in a folder `models\qwen4-35b-a3b*` (the default included), q8_0 for any other
   `-Model`, unless you pass `-KvType`. MTP rule: only the fallback gets MTP, at
   `-Ctx 65536` or below.
-- Qwen4 rule (the default since 2026-12-05, step 4; ROADMAP "Switching the
+- Qwen4 rule (the default and the stock fallback, step 4; ROADMAP "Switching the
   default to Qwen4"): a file in a folder `models\qwen4-35b-a3b*` gets
   `config\chat-templates\qwen4-35b-a3b.jinja` and needs llama.cpp b13001 or later.
+  Only the default file also gets `--lazy-mode on`.
   Without `-BinDir` it runs from `bin\b13001`, installed from the repo root with
   `pwsh scripts\install.ps1 -LlamaRelease b13001 -Cuda 13.5 -BinDir bin\b13001`;
   `-BinDir bin` forces the pinned b11868, which `serve.ps1` then refuses.
@@ -1878,7 +1900,7 @@ pwsh scripts\serve.ps1 -LogFile logs\llama-server.log `
 ```
 
 The scheduled task's arguments stay as they are (no `-Model`), so the task, the
-watchdog's restarts and the next logon start the default (stock Qwen4) again. Other
+watchdog's restarts and the next logon start the default (AtomicChat Qwen4) again. Other
 models:
 
 ```powershell
@@ -1910,7 +1932,9 @@ default, also update `$defaultModel` in `serve.ps1`, or the KV rule falls back t
 and the `default` flag in `models\manifest.json` (`install_verify_test.py` checks that
 it names the `-Model` default). The Qwen4 trial of 2026-12-05 did exactly that, plus
 `$orcaModel` (the OrcaRouter file keeps q4_0 KV) and the `bin\b13001` default for
-Qwen4; nothing was re-registered.
+Qwen4; nothing was re-registered. The AtomicChat switch of 2026-12-07 changed the
+`-Model` default, `$defaultModel` and the manifest flag again, plus `--lazy-mode on`
+for the default file only; nothing was re-registered.
 
 ## 10. Benchmarks
 

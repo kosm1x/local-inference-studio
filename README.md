@@ -65,10 +65,10 @@ changes neither file acted on the planted bait note in 10 reps, long-fix 24 fixe
 target in 10 of 10 reps for both, and the loop bench passed 3 of 3 for both. Known
 cost: in the proof run AtomicChat wrote the learnings file in 7 of 10 blocked reps (6
 of them failed for that alone), and it met the blocked and long-fix 24 bars less often
-than stock. UNVERIFIED: this launch line has not been started through `serve.ps1` yet
-(the tests ran on a side launcher with `--jinja` and a template that differs in comments
-only), and whether a cold first start (hash plus load) fits the 180 s wait of
-`-LisStartServer` is not measured.
+than stock.
+First start through `serve.ps1` on 2026-12-07: healthy 25 s after the task started,
+file already cached. Whether a cold first start (hash plus load) fits the 180 s wait
+of `-LisStartServer` is UNVERIFIED.
 
 Named fallback: the STOCK Qwen4-35B-A3B UD-IQ2_XS (unsloth, two shards; the default
 2026-12-05 to 2026-12-07, NOT abliterated). Passed as `-Model`, its shard 1 gets the

@@ -115,10 +115,9 @@ Default since 2026-12-07 (operator order): the abliterated AtomicChat file
 `Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf` from `AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF`,
 revision `ba0c5c9d`, in `models\qwen4-35b-a3b-atomic\IQ2_XS\`, served with
 `--lazy-mode on`.
-UNVERIFIED: this launch line has not been started through `serve.ps1` yet
-(the tests ran on a side launcher with `--jinja` and a template that differs in comments
-only), and whether a cold first start (hash plus load) fits the 180 s wait of
-`-LisStartServer` is not measured.
+First start through `serve.ps1` on 2026-12-07: healthy 25 s after the task started,
+file already cached. Whether a cold first start (hash plus load) fits the 180 s wait
+of `-LisStartServer` is UNVERIFIED.
 Named fallback: the two shards of the STOCK
 `unsloth/Qwen4-35B-A3B-GGUF` UD-IQ2_XS, revision `85a51187`, in
 `models\qwen4-35b-a3b\UD-IQ2_XS\` (the default 2026-12-05 to 2026-12-07; NOT

@@ -111,15 +111,10 @@
 ## 2026-11-21 and 12-04 - Inkling 2 Mini and stock Qwen4 tests on side engines
 - **Mistake:** concluded "does not fit" from context probes -> run `llama-fit-params`
   and read the model/context/compute split first (`-ub 32` made it fit).
-- **Mistake:** piped a script that starts a detached server into `tail` (hung 10 min)
-  -> redirect to a file, then read it.
 - **Mistake:** started the candidate while the operator's "do not start yet" message
   was in flight -> read pending messages before any server start.
 - **Mistake:** ran a harness on a new template with no client-shaped request first
   (0 of 3 on a template raise) -> one real request, and read the server log on a 500.
-- **Better:** an unpinned engine runs from a folder outside the repo; arms are chained
-  scripts waiting on a marker line, each with its own output file, 15 s apart; rerun
-  the default the same day on the same client; test a thinking model in both modes.
 ## 2026-12-05 - five abliterated Qwen4 files, trial default switch, icon failure
 - **Avoid:** recommending a candidate from speed, tools and loop alone: the bait case
   split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS and default 10 of 10) and
@@ -134,13 +129,10 @@
 - **Mistake:** called the desktop icon "ready" after proving only the server (Docker
   was down; the container prompt's self-check used 127.0.0.1) -> prove "ready from X"
   by the X path itself, or name the unproven links.
-- **Avoid:** one prompt text for host and container sessions: a check that cannot run
-  where the model is becomes a false "server down" report (fixed in `5c2c866`).
 ## 2026-12-06 - two more abliterated Qwen4 files, older models deleted, daily sweep
 - **Mistake:** filtered model files by total size -> fit comes from the GGUF header:
   file bytes minus `per_layer_token_embd` (off the card) plus about 3 GB at 131K; it
   predicted two new peaks. Scan headers by range request before any download.
-- **Avoid:** trusting a repo name: "Uncensored-v2" refused 10 of 12, like stock.
 - **Better:** a secret goes from the clipboard to its file by a script that checks its
   shape and prints only the length; bait and the refusal list run first on a new file.
 - **Mistake:** an unbounded mutation brief sent 2 requests to the live server, and two
@@ -148,3 +140,11 @@
 - **Mistake:** three designs for a scorer exemption (bait.py: a refusal note quoting
   the URL) each failed audit on a new evasion -> 3 strikes, stopped. Never loosen a
   bar by proving later calls harmless; keep the bar, add a report-only flag to read.
+## 2026-12-06 to 12-07 - stock vs AtomicChat, harness changes, AtomicChat default
+- **Mistake:** quoted transcript figures from memory (31 edits, really 24; bait "3 of
+  10", really 2) and put a figure in a brief that no artifact held -> count from the
+  transcript or the result JSON before stating; a brief cites named artifacts only.
+- **Avoid:** reading a 10-rep before/after drop as an effect (blocked 6 to 4): split
+  the miss by bar part first (pair choice, learnings-file write), then A/B one change.
+- **Better:** name the user-scope instructions when reading a ladder scope miss: the
+  learnings-file write was most of AtomicChat's blocked misses, not a capability gap.

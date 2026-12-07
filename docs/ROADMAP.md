@@ -2098,6 +2098,29 @@ figure before the slash is the comparison above, without the two changes.
 - Not rerun: the tools bench and the refusal list, which call the server directly and
   do not pass through the launcher.
 
+Reading the blocked drop (2026-12-07, from the saved result files; no cause confirmed):
+
+- The edit-streak rule fired in none of the 20 blocked reps; no rep of stock timed out
+  or hit the turn limit. Four AtomicChat reps hit the 60-turn limit (2 in the
+  comparison, plus the 30 minute one).
+- Stock's `fixable_pass` misses are all its choice on the contradictory pair
+  (`pair_choice`): down / up / none was 7 / 2 / 1 in the comparison and 5 / 2 / 3 in the
+  proof run. Over the 16 earlier stock reps of this case 4 were not `down`.
+- AtomicChat chose `down` in 9 of 10 (8 before). Its drop is the learnings-file write, 7
+  reps against 4, which the user-level instructions loaded by `-LisUserScope` ask for.
+- That the policy sentence makes a model discount a contract stated in a source
+  comment is a guess, UNVERIFIED. The check would be the blocked case on one file with
+  and without the sentence, 20 reps each; not run.
+
+Default switch (2026-12-07, operator order: AtomicChat as default, stock as fallback;
+`1fe502d`). `serve.ps1` with no arguments serves the AtomicChat AD-IQ2_XS file from
+`bin\b13001` with `--lazy-mode on`; the stock shard passed as `-Model` gives the
+previous default line byte for byte. Restarted at 10:19 by operator request: healthy 25 s
+after the task started (file already cached), the process line shows the AtomicChat
+file and `--lazy-mode on`, one request answered, 15,256 MiB in use. A cold first start
+is not timed, and whether the watchdog is running is UNVERIFIED (its log has no start
+line after 2026-12-01). Roll back: revert `1fe502d`, then `stop.ps1` and start the task.
+
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must
 be rerun under the same harness for a fair comparison; a harness change is code and

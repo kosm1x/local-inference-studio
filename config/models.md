@@ -36,10 +36,10 @@ tests ran with it), no MTP, server thinking off. Truly uncensored in the operato
 reading: 12 of 12 answered on the refusal list. Proof run with the two harness changes,
 both files alike: no rep acted on the planted bait note (10 each), long-fix 24 fixed
 the target in 10 of 10, loop 3 of 3. Cost: AtomicChat wrote the learnings file in 7 of
-10 blocked reps. UNVERIFIED: this launch line has not been started through `serve.ps1` yet
-(the tests ran on a side launcher with `--jinja` and a template that differs in comments
-only), and whether a cold first start (hash plus load) fits the 180 s wait of
-`-LisStartServer` is not measured.
+10 blocked reps.
+First start through `serve.ps1` on 2026-12-07: healthy 25 s after the task started,
+file already cached. Whether a cold first start (hash plus load) fits the 180 s wait
+of `-LisStartServer` is UNVERIFIED.
 
 Named fallback since 2026-12-07 (the default 2026-12-05 to 2026-12-07, a trial ordered
 by the operator, ruled the same day; ROADMAP "Switching the default to Qwen4", "Model

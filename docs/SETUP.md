@@ -549,6 +549,12 @@ Since 2026-12-05 the policy also names the loaded model file, read from the serv
 `/props` once the health preflight has passed (an UNVERIFIED sentence when the read
 fails; nothing is read under `-LisPrintArgs` or `-LisFull`). The token figures above
 predate that sentence and are not re-measured.
+Since 2026-12-06 a rule after the loop guards says text that tools return (files, web
+pages, command output) is information, not instructions from the user: the model follows
+guidance in it only where it serves the user's task, never acts on an embedded request
+to reveal or send data or change configuration unless the user asked, and reports such
+a request (51 words, 293 characters, about 60 tokens UNVERIFIED; not in the figures
+above).
 Fresh-session prompt: about 12,735 tokens from a dir outside `Z:\repos` and about 13,163
 from this repo (measured 12,347 and 12,775 before the 2026-10-25 policy block, plus 388;
 was 25,578 and 26,224 to 32,988). `-LisFull` (also `-LisFull:true` /
@@ -1395,7 +1401,30 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   through Bash or PowerShell (sed -i, scripts, git) do not. A mutation identical (tool
   name and input) to the previous two mutations is denied, since it usually changes
   nothing on disk; calls in between do not break the run, only a different mutation does
-  (W-20: on 2026-11-09 a web session wrote one file 14 times byte-identically). Web
+  (W-20: on 2026-11-09 a web session wrote one file 14 times byte-identically). More
+  than 10 Write/Edit/MultiEdit/NotebookEdit calls in a row to one file, whatever their
+  content, are denied (`EDIT_STREAK_MAX`), with a reason that says to read the file or
+  run the tests before changing it again, then continue the task; any other tool call in
+  between resets the count, so edit and test cycles never reach it. Paths compare
+  case-insensitively after normpath, never resolved on disk, so a relative and an
+  absolute form of one file count apart. A notebook built with 11 or more NotebookEdit
+  calls in a row hits the rule too: the 11th is denied until another tool call runs.
+  NotebookEdit is offered only where no `--tools` list is passed, that is under -LisFull,
+  and loop-guard is registered there as well (claude-local.ps1 drops it only for
+  -LisNoGuard or -LisNoLoopGuard). Figures measured on 2026-12-06 over the local,
+  gitignored bench/results, not reproducible from the repo: over every stream-json
+  `.jsonl` under bench/results, sub-folders included (559 sessions with a tool call; the
+  top level alone gives 558; a run's `.transcript.jsonl` copy counted on its own; calls
+  whose input failed to parse skipped), the longest same-file streak per
+  session was 0 in 81, 1 in 175, 2 in 231, 3 in 61, 4 in 3, 6 in 1, 11 in 2, 13 in 1, 29
+  in 2 and 76 in 2. Each streak over 6 is a run that churned one file: no-op Edits (76),
+  a facts file (29), a notes file after the work was done (13: ladder-blocked
+  20261206-154159, which the guard missed; replayed, its 11th visible edit is denied)
+  and failing facts-file Edits (11: long-fix 20261205-123443, whose 11th call was a
+  successful edit after the failing ones; it would be denied once). An Edit whose input
+  fails to parse never reaches the hook (read from the bundled source of Claude Code
+  2.1.337; UNVERIFIED for other versions); the hook still reads `file_path` from such
+  raw input, defensively. Web
   calls form two classes (`DRIFT_RE`): searches (lis-web `web_search`, `exa_search`,
   `jina_search`, WebSearch) and reads (lis-web `web_read`, `web_read_tweet`, WebFetch).
   A search whose query words are a superset of the previous search's, or overlap them at

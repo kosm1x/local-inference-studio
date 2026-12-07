@@ -1,8 +1,8 @@
 """Unit tests for scripts/hooks/loop-guard.py. Run: python -I scripts/hooks/tests/loop-guard_test.py [hook]
 
 Exit 0 = all pass. The optional argument is a hook file to test instead of the default
-(used to prove that file mutants go red; the WINDOW, THRESHOLD and acquire mutants are
-pinned in-suite below). End-to-end cases run the
+(used to prove that file mutants go red; the WINDOW, THRESHOLD, EDIT_STREAK_MAX, acquire
+and mut_path mutants are pinned in-suite below). End-to-end cases run the
 hook as Claude Code does (stdin JSON, python -I) with TEMP/TMP/TMPDIR pointed at a
 throwaway directory, so no real session state is touched.
 """
@@ -107,6 +107,59 @@ def core(fail):
     want('re-read after a new edit is not a loop', seq([R, R, R, edits[0], R]), [None] * 5)
     want('an identical repeated Edit does not reset the window', seq([R, edit, R, edit, R, edit, R, edit, R])[-1],
          'deny')
+    # same-file edit streak (2026-12-06: 13 different Edits in a row to one notes file)
+    notes = [('Edit', {'file_path': 'C:\\w\\NOTES.md', 'old_string': f'a{i}', 'new_string': f'b{i}'})
+             for i in range(24)]
+    want('10 different Edits of one file in a row pass', seq(notes[:10]), [None] * 10)
+    want('the 11th different Edit of one file in a row is denied', seq(notes[:11]), [None] * 10 + ['deny'])
+    want('a streak stays denied while it lasts', seq(notes[:13]), [None] * 10 + ['deny'] * 3)
+    want('a Read between resets the streak', seq(notes[:10] + [R] + notes[10:20]), [None] * 21)
+    want('a denial is not permanent: after a Read the file can be edited again',
+         seq(notes[:11] + [T] + notes[11:12]), [None] * 10 + ['deny', None, None])
+    want('a second streak gets the same limit', seq(notes[:10] + [T] + notes[10:21])[-2:], [None, 'deny'])
+    other_file = [('Edit', {'file_path': 'C:\\w\\src.js', 'old_string': f'a{i}', 'new_string': f'b{i}'})
+                  for i in range(12)]
+    want('Edits alternating between two files pass',
+         seq([x for pair in zip(notes[:12], other_file) for x in pair]), [None] * 24)
+    want('an Edit of another file resets the streak', seq(notes[:10] + other_file[:1] + notes[10:20]),
+         [None] * 21)
+    want('a poll resets the streak', seq(notes[:10] + [('Bash', {'command': 'sleep 5'})] + notes[10:12]),
+         [None] * 13)
+    mixed_kinds = ([('Write', {'file_path': 'c:/w/notes.md', 'content': 'x'}),
+                    ('MultiEdit', {'file_path': 'C:/W/Notes.md', 'edits': []})] + notes[:9])
+    want('Write, MultiEdit and Edit of one file count together (slashes and case ignored)',
+         seq(mixed_kinds), [None] * 10 + ['deny'])
+    forms = ['notes.md', './notes.md', '.\\NOTES.md', 'sub/../notes.md', 'a//../notes.md']
+    rel = [('Edit', {'file_path': forms[i % 5], 'old_string': f'a{i}', 'new_string': f'b{i}'})
+           for i in range(11)]
+    want('relative forms of one path count together (normpath)', seq(rel), [None] * 10 + ['deny'])
+    want('a relative and an absolute form count apart (never resolved on disk)',
+         seq(rel[:10] + [('Edit', {'file_path': 'C:/w/notes.md', 'old_string': 'q', 'new_string': 'r'})])[-1],
+         None)
+    raw ='{"file_path":"C:\\\\w\\\\notes.md","old_string":"x' + 'y' * 500
+    unp_path = ('Edit', {'__unparsedToolInput': {'raw': raw, 'len': 60000}})
+    unp_none = ('Edit', {'__unparsedToolInput': {'raw': '{"old_string":"' + 'y' * 500, 'len': 60000}})
+    want('an unparsed input counts for the file_path in its raw text',
+         seq(notes[:10] + [unp_path]), [None] * 10 + ['deny'])
+    want('an unparsed input without a file_path neither counts nor resets',
+         seq(notes[:9] + [unp_none] + notes[9:11]), [None] * 11 + ['deny'])
+    for bad in ({'__unparsedToolInput': 'x'}, {'__unparsedToolInput': {'raw': 5}}, {'file_path': 7}, {}):
+        try:
+            got = seq(notes[:10] + [('Edit', bad)])[-1]
+        except Exception as e:
+            got = repr(e)
+        want(f'a mutation input {bad!r} without a usable path gives no streak deny', got, None)
+    s, ds = g.fresh(), []
+    for name, ti in notes[:11]:
+        d, s = g.step(s, name, ti)
+        ds.append(d)
+    rs = ds[10][1] if ds[10] else ''
+    CHECKS[0] += 1
+    if rs != ('loop guard: 10 changes in a row to C:\\w\\NOTES.md with no other tool call between '
+              'them; this Edit is one more. Read the file or run the tests before changing it '
+              'again, then continue the task.'):
+        fail(f'edit streak reason wording: {rs!r}')
+    want('the streak state', (s.get('edit_path'), s.get('edit_run')), ('c:/w/notes.md', 11))
     # polls
     wait = ('Bash', {'command': 'timeout 590 bash -c "until grep -q done out.txt; do sleep 10; done"'})
     want('a wait command is never denied', seq([wait] * 6), [None] * 6)
@@ -311,6 +364,13 @@ def e2e(fail):
         got = [call('s12', w)[1] for _ in range(3)]
         if got != [None, None, 'deny']:
             fail(f'e2e identical Write: {got}')
+        CHECKS[0] += 1
+        notes = [('Edit', {'file_path': 'notes.md', 'old_string': f'a{i}', 'new_string': f'b{i}'})
+                 for i in range(11)]
+        got = [call('s13', x)[1] for x in notes[:10]] + [call('s14', notes[10])[1],
+                                                          call('s13', notes[10])[1]]
+        if got != [None] * 11 + ['deny']:
+            fail(f'e2e edit streak is kept per session: {got}')
         if any(name.endswith(('.lock', '.tmp', '.stale')) for name in os.listdir(sd)):
             fail('e2e left a lock, tmp or stale file behind')
 
@@ -620,6 +680,11 @@ def web_state_case(fail):
         g.save(p, s)
         if g.load(p) != s or s['drift_denied'] != {'search': 1, 'read': 0}:
             fail(f'W-21 state must round-trip through save and load: {s!r}')
+        CHECKS[0] += 1
+        s = after([('Write', {'file_path': 'n\u00e9.md', 'content': 'x'})])
+        g.save(p, s)
+        if g.load(p) != s or s['edit_run'] != 1:
+            fail(f'edit streak state must round-trip through save and load: {s!r}')
         # the first W-21 build wrote drift_run as one int and drift_prev keyed by tool name
         bads = [('first-build shape', {'drift_prev': {WS: ['llm', 'small']}, 'drift_run': 1,
                                        'web_run': 2})]
@@ -627,6 +692,8 @@ def web_state_case(fail):
             bads += [(key, {key: v}) for v in ('x', None, True, -5, {'search': -1},
                                                {'search': True})]
         bads += [('web_run', {'web_run': v}) for v in ('x', None, True, -5)]
+        bads += [('edit_run', {'edit_run': v}) for v in ('x', None, True, -5)]
+        bads += [('edit_path', {'edit_path': v}) for v in (5, True, ['a'])]
         bads += [('drift_prev', {'drift_prev': v}) for v in ('x', None, True, -5,
                                                             {'search': 'small llm'},
                                                             {'search': [1]})]
@@ -653,9 +720,10 @@ def main():
     old_state_case(fails.append)
     web_cases(fails.append)
     web_state_case(fails.append)
-    n = CHECKS[0] + 5  # rule, lock and e2e checks, plus the 5 mutation pins below
+    n = CHECKS[0] + 8  # rule, lock and e2e checks, plus the 8 mutation pins below
     # mutation pins: the core cases must go red when the constants are mutated
-    for const, val in (('THRESHOLD', 4), ('WINDOW', 100), ('THRESHOLD', 2), ('WINDOW', 11)):
+    for const, val in (('THRESHOLD', 4), ('WINDOW', 100), ('THRESHOLD', 2), ('WINDOW', 11),
+                       ('EDIT_STREAK_MAX', 9), ('EDIT_STREAK_MAX', 11)):
         old = getattr(g, const)
         setattr(g, const, val)
         red = []
@@ -675,6 +743,15 @@ def main():
         g.acquire = real
     if not red:
         fails.append('mutation pin: acquire without a lock stayed green')
+    # mutation pin: a mutation path that is never found disables the edit streak rule
+    real, red = g.mut_path, []
+    g.mut_path = lambda tool_input: None
+    try:
+        core(red.append)
+    finally:
+        g.mut_path = real
+    if not red:
+        fails.append('mutation pin: edit streak without a path stayed green')
     for f in fails:
         print('FAIL', f)
     print(f'{n - len(fails)}/{n} passed')

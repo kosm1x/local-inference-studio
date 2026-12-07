@@ -777,6 +777,9 @@ will reliably decline them. A web session keeps:
   `loop-guard.py` (it ran on `mcp__jarvis-web__web_read` in the 2026-11-05 proof) and the
   verify-doc PostToolUse hook. loop-guard also denies a mutation identical to the
   previous two (W-20: a 2026-11-09 web session wrote one file 14 times byte-identically).
+  It denies an 11th file change in a row (Write, Edit, MultiEdit, NotebookEdit) to one
+  file, whatever the content (a 2026-12-06
+  ladder run made 13 different edits in a row to a notes file after its work was done).
   It denies the third near-repeat in a row of a search (the same words reordered or
   extended, on any search tool) or of a read (the same page), and a 21st search in a row
   (W-21: one session ran 31 such searches).

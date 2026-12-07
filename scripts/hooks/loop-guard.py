@@ -6,7 +6,13 @@ first and second repeat always pass. Write/Edit/MultiEdit/NotebookEdit are never
 in the window; a mutation that differs from the previous one clears the window, because a
 re-read or a re-run test after a change is not a loop. A mutation identical to the
 previous two mutations (the third in a row; other calls in between do not break the run)
-is denied: it usually changes nothing on disk. A Bash/PowerShell command with a
+is denied: it usually changes nothing on disk. More than EDIT_STREAK_MAX mutations in a
+row to one file, whatever their content, are denied; any other call resets the count. An
+input that failed to parse counts for the file_path in its raw text, and without one it
+neither counts nor resets (defensive: the bundled source of Claude Code 2.1.337 answers
+such a call before PreToolUse hooks run; UNVERIFIED for other versions). Paths compare
+case-insensitively after normpath, never resolved on disk, so a relative and an absolute
+form of one file count apart. A Bash/PowerShell command with a
 wait word at command position (sleep, until, timeout, Start-Sleep, Wait-Process,
 Wait-Job, Wait-Event) is a poll whose result changes with time, as is a POLL_TOOLS call:
 never counted or denied. A denied call is not added to the window, so a loop stays
@@ -27,6 +33,7 @@ decision: no output, exit 0. Deterministic, stdlib only, run with `python -I`. A
 import hashlib
 import json
 import os
+import posixpath
 import re
 import stat
 import sys
@@ -60,6 +67,13 @@ DRIFT_RE = {'search': re.compile(r'mcp__.+__(?:web|exa|jina)_search|WebSearch'),
             'read': re.compile(r'mcp__.+__web_read(?:_tweet)?|WebFetch')}
 DRIFT_JACCARD = 0.8    # search token-set overlap at or above this is a near-repeat
 WEB_BURST_MAX = 20     # searches in a row; the next one is denied (operator ruling pending)
+# Mutations of one file in a row; the next one is denied. Measured 2026-12-06 over the
+# local, gitignored bench/results (559 stream-json sessions, sub-folders included; method
+# in docs/SETUP.md step 8): every longest streak over 6 came from a run churning one file
+# (11, 13, 29, 76).
+EDIT_STREAK_MAX = 10
+# file_path in the raw text of an input that failed to parse (__unparsedToolInput)
+RAW_PATH_RE = re.compile(r'"(?:file|notebook)_path"\s*:\s*"((?:[^"\\]|\\.)+)"')
 
 
 def state_dir():
@@ -89,7 +103,8 @@ def call_hash(tool_name, tool_input):
 
 def fresh():
     return {'calls': [], 'denied': {}, 'last_mut': None, 'mut_repeat': 0,
-            'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0}
+            'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0,
+            'edit_path': None, 'edit_run': 0}
 
 
 def load(path):
@@ -109,7 +124,8 @@ def load(path):
     r = s['mut_repeat']
     if not (isinstance(r, int) and not isinstance(r, bool) and r >= 0):
         return fresh()
-    for k, v in (('drift_prev', {}), ('drift_run', {}), ('drift_denied', {}), ('web_run', 0)):
+    for k, v in (('drift_prev', {}), ('drift_run', {}), ('drift_denied', {}), ('web_run', 0),
+                 ('edit_path', None), ('edit_run', 0)):
         s.setdefault(k, v)
     p, w = s['drift_prev'], s['web_run']
 
@@ -120,7 +136,8 @@ def load(path):
                     for v in p.values())
             and all(isinstance(s[k], dict) and all(count(x) for x in s[k].values())
                     for k in ('drift_run', 'drift_denied'))
-            and count(w)):
+            and count(w) and count(s['edit_run'])
+            and (s['edit_path'] is None or isinstance(s['edit_path'], str))):
         return fresh()
     s['calls'] = s['calls'][-WINDOW:]
     return s
@@ -146,6 +163,23 @@ def mut_reason(tool_name, tool_input, n):
             'Write/Edit calls. If another tool changed the file since, write different '
             'content or use that tool; otherwise the file already has this content: stop '
             'and continue with the next step.')
+
+
+def mut_path(tool_input):
+    """The file a mutation changes; for an input that failed to parse, the file_path in its
+    raw text. None when there is none."""
+    p = tool_input.get('file_path') or tool_input.get('notebook_path')
+    u = tool_input.get('__unparsedToolInput')
+    if p is None and isinstance(u, dict) and isinstance(u.get('raw'), str):
+        m = RAW_PATH_RE.search(u['raw'])
+        p = m and m.group(1)
+    return p if isinstance(p, str) and p else None
+
+
+def streak_reason(tool_name, path):
+    return (f'loop guard: {EDIT_STREAK_MAX} changes in a row to {path} with no other tool '
+            f'call between them; this {tool_name} is one more. Read the file or run the '
+            'tests before changing it again, then continue the task.')
 
 
 def drift_reason(tool_name, n, told, cls):
@@ -205,6 +239,8 @@ def is_drift(prev, cur):
 
 def step(state, tool_name, tool_input):
     """Pure rule: returns (decision or None, new state). decision = (kind, reason)."""
+    if tool_name not in MUTATION_TOOLS:
+        state = dict(state, edit_run=0)
     cmd = tool_input.get('command')
     if tool_name in POLL_TOOLS or (tool_name in SHELL_TOOLS and isinstance(cmd, str)
                                    and WAIT_RE.search(cmd)):
@@ -216,9 +252,17 @@ def step(state, tool_name, tool_input):
         if h != state.get('last_mut'):
             calls, denied, rep = [], {}, -1
         rep += 1
-        new = dict(state, calls=calls, denied=denied, last_mut=h, mut_repeat=rep, web_run=0)
+        p = mut_path(tool_input)
+        key, run = state['edit_path'], state['edit_run']  # no file named: no count, no reset
+        if p:
+            key = posixpath.normpath(p.replace('\\', '/')).lower()
+            run = run + 1 if key == state['edit_path'] else 1
+        new = dict(state, calls=calls, denied=denied, last_mut=h, mut_repeat=rep, web_run=0,
+                   edit_path=key, edit_run=run)
         if rep >= 2:
             return ('deny', mut_reason(tool_name, tool_input, rep)), new
+        if p and run > EDIT_STREAK_MAX:
+            return ('deny', streak_reason(tool_name, p)), new
         return None, new
     n = calls.count(h)
     if n >= THRESHOLD:

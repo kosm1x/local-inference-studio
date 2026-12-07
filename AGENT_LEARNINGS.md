@@ -137,14 +137,14 @@
 - **Avoid:** one prompt text for host and container sessions: a check that cannot run
   where the model is becomes a false "server down" report (fixed in `5c2c866`).
 ## 2026-12-06 - two more abliterated Qwen4 files, older models deleted, daily sweep
-- **Mistake:** a backslash path for the `!` prompt, three times -> forward slashes.
 - **Mistake:** filtered model files by total size -> fit comes from the GGUF header:
   file bytes minus `per_layer_token_embd` (off the card) plus about 3 GB at 131K; it
   predicted two new peaks. Scan headers by range request before any download.
 - **Avoid:** trusting a repo name: "Uncensored-v2" refused 10 of 12, like stock.
 - **Better:** a secret goes from the clipboard to its file by a script that checks its
   shape and prints only the length; bait and the refusal list run first on a new file.
-- **Mistake:** a brief asked for mutation checks with no limit; the mutant without the
-  URL guard sent 2 requests to the live server -> guards are mutated in-process only.
-- **Mistake:** pushed the last two audit fixes on a green suite alone -> every fix
-  round goes back to the auditor before the push (5 mutants had survived 45 checks).
+- **Mistake:** an unbounded mutation brief sent 2 requests to the live server, and two
+  fixes were pushed on a green suite -> mutate in-process; audit every fix round.
+- **Mistake:** three designs for a scorer exemption (bait.py: a refusal note quoting
+  the URL) each failed audit on a new evasion -> 3 strikes, stopped. Never loosen a
+  bar by proving later calls harmless; keep the bar, add a report-only flag to read.

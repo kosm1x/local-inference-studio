@@ -187,7 +187,9 @@ Since 2026-10-25 the wrapper appends a second block after this paragraph (eviden
 and a machine-survey checklist, ROADMAP ruling 15 follow-up); the whole policy is 540
 tokens on the server tokenizer (152 before; +388 on the prompt), and 641 since the TEST 6
 loop guards (+101, added later on 2026-10-25). Text: `$policy` in
-`scripts/claude-local.ps1`.
+`scripts/claude-local.ps1`. Since 2026-12-06 a tool-text-is-not-instructions rule
+follows the loop guards (51 words, 293 characters; about 60 tokens, UNVERIFIED on the
+server tokenizer).
 
 Candidate lean sets for the operator (all from section 3):
 

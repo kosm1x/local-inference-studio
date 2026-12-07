@@ -2118,8 +2118,13 @@ Default switch (2026-12-07, operator order: AtomicChat as default, stock as fall
 previous default line byte for byte. Restarted at 10:19 by operator request: healthy 25 s
 after the task started (file already cached), the process line shows the AtomicChat
 file and `--lazy-mode on`, one request answered, 15,256 MiB in use. A cold first start
-is not timed, and whether the watchdog is running is UNVERIFIED (its log has no start
-line after 2026-12-01). Roll back: revert `1fe502d`, then `stop.ps1` and start the task.
+is not timed. Roll back: revert `1fe502d`, then `stop.ps1` and start the task.
+
+Watchdog (checked 2026-12-07): it was not running. Its task had been idle since its
+logon start on 2026-12-01 03:37 with exit code `0xC000013A` (stopped from outside), and
+its log held no line after that start. Started by operator request at 10:44: the task
+is running and the log has a new start line. A restart of the new default by the
+watchdog has not been exercised (UNVERIFIED).
 
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must

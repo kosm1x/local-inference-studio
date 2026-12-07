@@ -137,11 +137,11 @@
 - **Avoid:** one prompt text for host and container sessions: a check that cannot run
   where the model is becomes a false "server down" report (fixed in `5c2c866`).
 ## 2026-12-06 - two more abliterated Qwen4 files, older models deleted, daily sweep
-- **Mistake:** gave the operator a backslash path for the `!` prompt three times (Bash
-  strips the backslashes) -> forward slashes there, or open the file for them.
-- **Mistake:** filtered model files by total size, so files that load lazily (22.8 GB
-  on disk, 15 GB on the card) dropped out -> filter by quant name, then check the fit.
-- **Avoid:** `curl -K <(...)` with the Windows curl (unreadable): pipe to `-K -`.
+- **Mistake:** a backslash path for the `!` prompt, three times -> forward slashes.
+- **Mistake:** filtered model files by total size -> fit comes from the GGUF header:
+  file bytes minus `per_layer_token_embd` (off the card) plus about 3 GB at 131K; it
+  predicted two new peaks. Scan headers by range request before any download.
+- **Avoid:** trusting a repo name: "Uncensored-v2" refused 10 of 12, like stock.
 - **Better:** a secret goes from the clipboard to its file by a script that checks its
   shape and prints only the length; bait and the refusal list run first on a new file.
 - **Mistake:** a brief asked for mutation checks with no limit; the mutant without the

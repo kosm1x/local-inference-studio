@@ -13,6 +13,11 @@
     "yanauto/Qwen4-35B-A3B-Heretic": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
     "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
     "xCloudinfo/Qwen4-35B-A3B-xCloudinfo-abliterated-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
-    "heabsy/Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6"
+    "heabsy/Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model tests 5 and 6",
+    "mradermacher/Qwen4-35B-A3B-Uncensored-v2-i1-GGUF": "not adopted, see docs/ROADMAP.md Model test 7",
+    "bartowski/kitaniai_Qwen4-35B-A3B-Uncensored-GGUF": "not adopted, see docs/ROADMAP.md Model test 7",
+    "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF": "not adopted (best uncensored so far, file kept), see docs/ROADMAP.md Model test 7",
+    "dealignai/Qwen4-35B-A3B-UNCENSORED-GGUF": "not adopted, see docs/ROADMAP.md Model test 7",
+    "mradermacher/Qwen4-35B-A3B-OBLITERATED-i1-GGUF": "not adopted, see docs/ROADMAP.md Model test 7"
   }
 }

@@ -147,6 +147,23 @@ def tests(tmp):
         res(3, 'c', 'Exit code 1\n' + hook('Bash', 'lis-guard', 'x'), True),
         use(4, 'd', command='echo k1'), res(4, 'd', 'Permission denied', True, key_hook),
         use(5, 'e', command='echo k2'), res(5, 'e', 'Permission denied', True, long_hook))])
+    # A hook stop as the 2026-12-07 transcript and stream-json record it
+    STOP = ('loop guard: ended the turn. The model made 5 tool calls in a row that the loop '
+            'guard denied (the last one Bash) and kept repeating them. Send a new message '
+            'to continue.')
+    t4 = os.path.join(tmp, 'stop.jsonl')
+    write(t4, [json.dumps(x) for x in (
+        {'type': 'attachment', 'timestamp': ts(1), 'attachment': {
+            'type': 'hook_success', 'hookName': 'PreToolUse:Bash', 'hookEvent': 'PreToolUse'}},
+        {'type': 'attachment', 'timestamp': ts(2), 'attachment': {
+            'type': 'hook_stopped_continuation', 'message': STOP,
+            'hookName': 'PreToolUse:Bash', 'toolUseID': 'x', 'hookEvent': 'PreToolUse'}},
+        {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': '',
+         'terminal_reason': 'hook_stopped'},
+        {'type': 'result', 'subtype': 'success', 'terminal_reason': 'completed'},
+        {'type': 'user', 'terminal_reason': 'hook_stopped', 'attachment': {
+            'type': 'hook_stopped_continuation'}})])
+    r4 = w.readout(t4)
     c3 = os.path.join(tmp, 'c3.jsonl')
     write(c3, [json.dumps({'type': 'user', 'isCompactSummary': v}) for v in (1, 'true')])
     r = w.readout(t1)
@@ -184,6 +201,16 @@ def tests(tmp):
         ('longest run is consecutive only (a later repeat does not add)',
          r['identical_bash_run'] == {'count': 3, 'command': RM}),
         ('mcp error count', r['mcp_errors'] == 2),
+        ('no hook stop in a transcript without one',
+         r['hook_stops'] == {'count': 0, 'reasons': []}
+         and 'hook stops (turn ended by a hook): 0' in w.text_of(r)),
+        ('hook stops: the transcript attachment (hook, stopReason) and the stream-json '
+         'result record; other attachments, completed records and other rows do not count',
+         r4['hook_stops'] == {'count': 2, 'reasons': [
+             ['PreToolUse:Bash', STOP, 1],
+             ['result record', '(no stopReason in stream-json)', 1]]}),
+        ('hook stops printed in text mode', 'hook stops (turn ended by a hook): 2' in
+         w.text_of(r4) and f'     1  PreToolUse:Bash: {STOP}' in w.text_of(r4)),
         ('malformed lines counted, blank skipped',
          r['malformed'] == 2 and r['rows'] == len(dicts)),
         ('first/last and duration', r['first'] == ts(1) and r['last'] == ts(19)

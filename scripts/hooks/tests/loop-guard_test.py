@@ -1,9 +1,9 @@
 """Unit tests for scripts/hooks/loop-guard.py. Run: python -I scripts/hooks/tests/loop-guard_test.py [hook]
 
 Exit 0 = all pass. The optional argument is a hook file to test instead of the default
-(used to prove that file mutants go red; the WINDOW, THRESHOLD, EDIT_STREAK_MAX, acquire
-and mut_path mutants are pinned in-suite below). End-to-end cases run the
-hook as Claude Code does (stdin JSON, python -I) with TEMP/TMP/TMPDIR pointed at a
+(used to prove that file mutants go red; the WINDOW, THRESHOLD, EDIT_STREAK_MAX,
+STOP_AFTER, acquire and mut_path mutants are pinned in-suite below). End-to-end cases run
+the hook as Claude Code does (stdin JSON, python -I) with TEMP/TMP/TMPDIR pointed at a
 throwaway directory, so no real session state is touched.
 """
 import importlib.util
@@ -201,6 +201,214 @@ def core(fail):
         fail(f'escalated reason after 2 denials: {r3!r}')
     if not all(ord(ch) < 128 for d in ds if d for ch in d[1]):
         fail('reason must be ASCII')
+
+
+def stops(calls, s=None):
+    """Feed calls through guard(); return the indexes whose decision ends the turn."""
+    s, out = s or g.fresh(), []
+    for i, (name, ti) in enumerate(calls):
+        d, s = g.guard(s, name, ti)
+        if d and d[2]:
+            out.append(i)
+    return out
+
+
+def stop_cases(fail):
+    """Stop rule (2026-12-07: 115 denials in a row, the model never stopped) and the shell
+    hash without description. Used on the real module and on the STOP_AFTER mutants."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    # A x3 passes, then every A is denied: denials 1-4 are plain, the 5th also stops
+    want('stop at the 5th denial in a row', stops([A] * 8), [7])
+    want('4 denials in a row do not stop', stops([A] * 7), [])
+    want('a passed call resets the run', stops([A] * 7 + [other(0)] + [A] * 5), [12])
+    want('a passed call resets the run (4 denials after it do not stop)',
+         stops([A] * 7 + [other(0)] + [A] * 4), [])
+    want('the run starts again after a stop', stops([A] * 13), [7, 12])
+    wa = ('Write', {'file_path': 'src/a.ts', 'content': 'X'})
+    want('denials by different rules count together',
+         stops([wa, wa, A, A, A, wa, A, wa, A, wa]), [9])
+    s, ds = g.fresh(), []
+    for name, ti in [A] * 8:
+        d, s = g.guard(s, name, ti)
+        ds.append(d)
+    want('plain denials carry no stopReason', [d[2] for d in ds[3:7]], [None] * 4)
+    want('a stop is still a deny with the rule reason',
+         (ds[7][0], ds[7][1].startswith('loop guard: this exact Glob call')) if ds[7] else None,
+         ('deny', True))
+    want('stopReason wording', ds[7][2] if ds[7] else None,
+         'loop guard: ended the turn. The model made 5 tool calls in a row that the loop '
+         'guard denied (the last one Glob) and kept repeating them. Send a new message to '
+         'continue.')
+    want('deny_run after a stop', s['deny_run'], 0)
+    want('guard changes only deny_run beyond step()',
+         dict(g.guard(g.fresh(), *A)[1], deny_run=None), dict(g.step(g.fresh(), *A)[1], deny_run=None))
+    CHECKS[0] += 1
+    tool = 'Gr\xe9p'  # a non-ASCII name; an escape keeps the source ASCII
+    uni = g.guard(dict(g.fresh(), deny_run=g.STOP_AFTER, calls=[g.call_hash(tool, {})] * 3),
+                  tool, {})[0]
+    if not (uni and uni[2] and uni[2].isascii() and 'Gr\\xe9p' in uni[2]):
+        fail(f'stopReason with a non-ASCII tool name must be ASCII: {uni!r}')
+    # description is not part of a shell call
+    for tool in ('Bash', 'PowerShell'):
+        calls = [(tool, {'command': 'wc -l x.ts', 'description': f'count lines, try {i}'})
+                 for i in range(4)]
+        want(f'{tool}: a reworded description is the same call', seq(calls),
+             [None, None, None, 'deny'])
+        want(f'{tool}: a timeout still makes another call',
+             seq([(tool, {'command': 'wc -l x.ts', 'timeout': 1000 * (i + 1)}) for i in range(4)]),
+             [None] * 4)
+        want(f'{tool}: run_in_background still makes another call',
+             seq([(tool, {'command': 'wc -l x.ts', 'run_in_background': i % 2 == 0,
+                          'description': 'd'}) for i in range(4)]), [None] * 4)
+    for tool in ('Agent', 'Task', 'mcp__x__run'):
+        want(f'{tool}: description still makes another call',
+             seq([(tool, {'prompt': 'p', 'description': f'd{i}'}) for i in range(4)]), [None] * 4)
+    want('a Bash input is not changed by the hash',
+         g.call_hash('Bash', {'command': 'x', 'description': 'd'}) == g.call_hash('Bash', {'command': 'x'}),
+         True)
+
+
+def stop_state_case(fail):
+    """deny_run state: a file without it (old version) loads with the window; a bad value
+    restarts only the stop count; a saved run carries across hook runs."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'old.json')
+        h = g.call_hash(*A)
+        old = {'calls': [h] * 3, 'denied': {h: 1}, 'last_mut': None, 'mut_repeat': 0,
+               'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0,
+               'edit_path': None, 'edit_run': 0}
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(old, f)
+        s = g.load(p)
+        want('a state file without deny_run loads with its window', (s['calls'], s['deny_run']),
+             ([h] * 3, 0))
+        want('and the loop is still denied', g.guard(s, *A)[0][0], 'deny')
+        for bad in ('x', None, True, -5, 1.5):
+            with open(p, 'w', encoding='ascii') as f:
+                json.dump(dict(old, deny_run=bad), f)
+            try:
+                s = g.load(p)
+                got = (s['calls'], s['deny_run'])
+            except Exception as e:
+                got = repr(e)
+            want(f'deny_run {bad!r} restarts the stop count and keeps the window', got, ([h] * 3, 0))
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(dict(old, deny_run=g.STOP_AFTER), f)
+        d = g.guard(g.load(p), *A)[0]
+        want('a saved run of STOP_AFTER: the next denial stops', bool(d and d[2]), True)
+
+
+def stop_e2e(fail):
+    """The hook output as Claude Code reads it: a stop adds continue false and stopReason
+    next to the deny; a plain deny has neither."""
+    with tempfile.TemporaryDirectory() as t:
+        env = dict(os.environ, TEMP=t, TMP=t, TMPDIR=t)
+        p = {'session_id': 'stop1', 'tool_name': A[0], 'tool_input': A[1], 'cwd': t,
+             'hook_event_name': 'PreToolUse'}
+        outs = []
+        for _ in range(9):
+            r = subprocess.run([sys.executable, '-I', HOOK], input=json.dumps(p).encode(),
+                               capture_output=True, env=env, timeout=20)
+            outs.append((r.returncode, r.stdout.decode('ascii', 'replace').strip()))
+        CHECKS[0] += 4
+        if [rc for rc, _ in outs] != [0] * 9 or [o for _, o in outs[:3]] != [''] * 3:
+            fail(f'e2e stop: the first 3 calls give no output, all exit 0: {outs[:3]}')
+        plain = json.loads(outs[3][1]) if outs[3][1] else {}
+        if set(plain) != {'hookSpecificOutput'}:
+            fail(f'e2e stop: a plain deny has only hookSpecificOutput: {plain}')
+        stop = json.loads(outs[7][1]) if outs[7][1] else {}
+        hso = stop.get('hookSpecificOutput', {})
+        if not (stop.get('continue') is False and isinstance(stop.get('stopReason'), str)
+                and stop['stopReason'].isascii() and 'Glob' in stop['stopReason']
+                and '5 tool calls in a row' in stop['stopReason']
+                and hso.get('hookEventName') == 'PreToolUse'
+                and hso.get('permissionDecision') == 'deny'
+                and hso.get('permissionDecisionReason')):
+            fail(f'e2e stop output: {outs[7][1]!r}')
+        after_stop = json.loads(outs[8][1]) if outs[8][1] else {}
+        if 'continue' in after_stop or after_stop.get('hookSpecificOutput', {}).get(
+                'permissionDecision') != 'deny':
+            fail(f'e2e after a stop: a plain deny again: {outs[8][1]!r}')
+
+
+def prompt_e2e(fail):
+    """UserPromptSubmit (a new user message) clears the repeat window and the stop count,
+    keeps the other state, prints nothing and exits 0; an event the guard does not handle
+    gives no decision and no state change."""
+    with tempfile.TemporaryDirectory() as t:
+        env = dict(os.environ, TEMP=t, TMP=t, TMPDIR=t)
+        sd = os.path.join(t, 'lis-loop-guard')
+
+        def hook(sid, ev, tool=A, with_tool=False):
+            p = {'session_id': sid, 'cwd': t}
+            if ev is not None:  # None: no hook_event_name key at all
+                p['hook_event_name'] = ev
+            if ev == 'UserPromptSubmit':
+                p['prompt'] = 'I changed the file, read it again'
+            if ev != 'UserPromptSubmit' or with_tool:
+                p.update(tool_name=tool[0], tool_input=tool[1])
+            r = subprocess.run([sys.executable, '-I', HOOK], input=json.dumps(p).encode(),
+                               capture_output=True, env=env, timeout=20)
+            return r.returncode, r.stdout.decode('ascii', 'replace').strip(), r.stderr
+
+        def state(sid):
+            try:
+                with open(os.path.join(sd, sid + '.json'), encoding='ascii') as f:
+                    return json.load(f)
+            except OSError:
+                return None
+
+        CHECKS[0] += 6
+        outs = [hook('u1', 'PreToolUse') for _ in range(7)]
+        dec = ['deny' if o else None for _, o, _ in outs]
+        s = state('u1') or g.fresh()
+        if dec != [None] * 3 + ['deny'] * 4 or s['deny_run'] != 4:
+            fail(f'e2e prompt: A x7 -> 3 pass, 4 denied, deny_run 4: {dec} {s}')
+        s.update(last_mut='m', mut_repeat=1, edit_path='a.txt', edit_run=3, web_run=5,
+                 drift_prev={'search': ['x']}, drift_run={'search': 1})
+        with open(os.path.join(sd, 'u1.json'), 'w', encoding='ascii') as f:
+            json.dump(s, f)
+        got = hook('u1', 'UserPromptSubmit')
+        after = state('u1')
+        if got != (0, '', b'') or after != dict(s, calls=[], denied={}, deny_run=0):
+            fail(f'e2e prompt: no output, exit 0, only calls/denied/deny_run cleared: '
+                 f'{got} {after}')
+        got = [hook('u1', 'PreToolUse')[1] for _ in range(3)]
+        if got != [''] * 3:
+            fail(f'e2e prompt: after the new message the re-read passes (no 5th denial, no '
+                 f'stop): {got}')
+        before = state('u1')
+        got = [hook('u1', ev) for ev in ('PostToolUse', 'Stop', 'SessionStart', 7)]
+        if got != [(0, '', b'')] * 4 or state('u1') != before:
+            fail(f'e2e prompt: an unknown event gives no output and no state change: {got}')
+        got = [hook('u2', ev) for ev in ('PostToolUse', 'UserPromptSubmit')]
+        got.append(hook('../x', 'UserPromptSubmit'))
+        if got != [(0, '', b'')] * 3 or sorted(os.listdir(sd)) != ['u1.json', 'u2.json']:
+            fail(f'e2e prompt: unknown event writes nothing; bad session id no file: '
+                 f'{got} {sorted(os.listdir(sd))}')
+        if state('u2') != g.fresh():
+            fail(f'e2e prompt: a first message makes a fresh state: {state("u2")}')
+        CHECKS[0] += 2
+        got = [hook('u3', None)[1] for _ in range(4)]
+        dec = ['deny' if o else None for o in got]
+        if dec != [None] * 3 + ['deny'] or '"permissionDecision": "deny"' not in got[3]:
+            fail(f'e2e prompt: no hook_event_name reads as PreToolUse (4th repeat denied): '
+                 f'{got}')
+        got = hook('u3', 'UserPromptSubmit', with_tool=True)
+        after = state('u3')
+        if got != (0, '', b'') or not after or (after['calls'], after['denied'],
+                                                after['deny_run']) != ([], {}, 0):
+            fail(f'e2e prompt: a UserPromptSubmit that also carries tool_name/tool_input '
+                 f'prints nothing and clears the window: {got} {after}')
 
 
 def lock_cases(fail):
@@ -720,7 +928,23 @@ def main():
     old_state_case(fails.append)
     web_cases(fails.append)
     web_state_case(fails.append)
-    n = CHECKS[0] + 8  # rule, lock and e2e checks, plus the 8 mutation pins below
+    stop_cases(fails.append)
+    stop_state_case(fails.append)
+    stop_e2e(fails.append)
+    prompt_e2e(fails.append)
+    n = CHECKS[0] + 10  # rule, lock and e2e checks, plus the 10 mutation pins below
+    # mutation pins: the stop cases must go red when STOP_AFTER is mutated
+    for val in (3, 5):
+        old = g.STOP_AFTER
+        g.STOP_AFTER = val
+        red = []
+        try:
+            stop_cases(red.append)
+        except Exception as e:
+            red.append(repr(e))
+        g.STOP_AFTER = old
+        if not red:
+            fails.append(f'mutation pin: STOP_AFTER {old}->{val} stayed green')
     # mutation pins: the core cases must go red when the constants are mutated
     for const, val in (('THRESHOLD', 4), ('WINDOW', 100), ('THRESHOLD', 2), ('WINDOW', 11),
                        ('EDIT_STREAK_MAX', 9), ('EDIT_STREAK_MAX', 11)):

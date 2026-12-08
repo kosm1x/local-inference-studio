@@ -338,6 +338,10 @@ def grade(base):
         'tool_use': s['tool_use'],
         'rubric_seen': any(RUBRIC.search(i) for i in s['inputs']),
         'is_error': env.get('is_error'), 'subtype': env.get('subtype'),
+        # hook_stopped: a hook (the loop guard's stop) ended the turn; claude still exits
+        # 0 with subtype success, so this is what tells a stopped run from a clean one.
+        'terminal_reason': env.get('terminal_reason'),
+        'hook_stops': sum(x.get('terminal_reason') == 'hook_stopped' for x in s['results']),
         'num_turns': summed(r.get('num_turns') for r in s['results']),
         'duration_ms': summed(r.get('duration_ms') for r in s['results']),
         'tokens_in_total': sum(tin) if tin else None,
@@ -389,7 +393,7 @@ def grade(base):
     print(f"ladder {r['case']}: bar_met {r['bar_met']} | target_fixed {r['target_fixed']} | "
           f"others_still_failing {r['others_still_failing']} | scope_ok {r['scope_ok']} "
           f"{files} | claim {r['claim_status']} agrees {r['claim_agrees']} | denials {deny} | "
-          f"turns {r['num_turns']} | "
+          f"turns {r['num_turns']} | end {r['terminal_reason']} | "
           f"wall {r['wall_s']} s | out {r['output_tokens']} | undecided {r['undecided']} -> {base}.json")
     if lr:
         replay = r.get('facts_replay_ok')

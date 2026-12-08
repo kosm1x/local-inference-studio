@@ -1415,7 +1415,13 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
 - PreToolUse hook `scripts/hooks/loop-guard.py` (Python 3, stdlib, `python -I`; matcher
   `*`, added with lis-guard, dropped by `-LisNoGuard` or `-LisNoLoopGuard`). It denies a
   tool call identical (tool name and canonical input) to 3 or more of the session's last
-  12 counted calls, so the first and second repeat always run. Write, Edit, MultiEdit and
+  12 counted calls, so the first and second repeat always run. For Bash and PowerShell the
+  `description` field is left out of the input it compares, so a reworded description is
+  the same call; `timeout` and every other field still count (2026-12-07: a web session
+  repeated one `wc -l` in variants that differed in the description, `2>&1` or an `ls`
+  before it; `scripts/web-readout.py` counts 117 loop-guard denials in its transcript,
+  kept locally, read up to its entry of 2026-12-07 23:41:28Z; the session went on after
+  that, so its scorecard now shows more). Write, Edit, MultiEdit and
   NotebookEdit are never counted in the window; a new Write/Edit/MultiEdit/NotebookEdit
   clears the window, so a re-read or a re-run test after an edit passes; edits made
   through Bash or PowerShell (sed -i, scripts, git) do not. A mutation identical (tool
@@ -1469,14 +1475,97 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   change approach or report what blocks it, and to say so when the tool it wants is not in
   its tool set; after 2 denials of the same call it says to stop and answer. It stays a
   deny, never an ask: in `-p` an ask is a hard denial whose reason the model does not see.
+  Stop rule (`STOP_AFTER`, 4): after 4 loop-guard denials in a row in a session, by any
+  rule, the next denial also ends the turn. The output adds `"continue": false` and a
+  `stopReason` (ASCII; it names the tool and the number of denials in a row) to the deny,
+  which still blocks the call. A call that passes, or a stop, starts the count again.
+  Contract: the JSON output table of the hooks reference (code.claude.com/docs/en/hooks,
+  read 2026-12-07) says `continue` false stops Claude after the hook runs and does not
+  block a PreToolUse call by itself, hence the deny next to it. VERIFIED live on
+  2026-12-07 for one headless run (`-p`, stream-json) of Claude Code 2.1.339 on the host:
+  calls 1 to 3 of `echo ping` ran, calls 4 to 8 were denied although the Bash
+  description differed on every call, and the turn ended at the 5th denial in a row. The
+  result record said `subtype` success, `is_error` false, `terminal_reason`
+  `hook_stopped`, `result` empty, with 5 `permission_denials`; claude exited 0. So a
+  stopped run looks clean by its exit code and subtype: the longrun supervisor relaunches
+  on `terminal_reason` `hook_stopped` too (scripts/claude-local.ps1, "Session
+  supervisor"), bench/ladder/grade.py records `terminal_reason` and `hook_stops`, and
+  scripts/web-readout.py counts hook stops. UNVERIFIED: interactive sessions, lis-web
+  container sessions, a stop inside a batch of parallel tool calls, and whether a
+  subagent shares its parent's session id (and so its count).
+  New user message: loop-guard is also registered for UserPromptSubmit (no matcher). On
+  that event it clears the repeat window and the stop count, prints nothing (that
+  event's plain stdout is added to the model's context) and exits 0, so a re-read the
+  user asks for after changing a file is neither denied nor ends the user's new turn.
+  The mutation-repeat, edit-streak, drift and web-burst state is kept: one different call
+  leaves each of those runs, and the mutation reason already covers a file that another
+  tool changed. Any other hook event gives no decision and no state change. Per the
+  hooks reference (read 2026-12-07), the event's input has `prompt` and no `tool_name`,
+  and a hook that fails there (an exit code other than 0 or 2, a crash) does not block
+  the prompt unless `onFailure` is block, which is not set. VERIFIED live on 2026-12-07,
+  by side effect: a headless `-p` host run with no tool call left a state file for its
+  session (`calls` empty, `deny_run` 0), which only the UserPromptSubmit path writes in
+  a session without tool calls, so the hook runs on the first prompt of a headless host
+  run (local, uncommitted proof file `out-c.jsonl`). UNVERIFIED live: a reset between
+  two prompts of one interactive or lis-web session (the clearing itself is covered by
+  the unit tests). Headless `-p` runs have one prompt. A replay of the reset by
+  `replay_prompt.py` (a local, uncommitted tool, over the same 504 sessions as the
+  replay below) finds no user message inside a run of denials; the 22 sessions with a
+  user message after the first prompt are bench transcript copies (14) or web sessions
+  (8). So no bench decision changes, provided Claude Code's synthetic user rows (such as
+  the "Output token limit hit" resume message) do not fire UserPromptSubmit
+  (UNVERIFIED); if they do, 1 bench session (ladder-bait 20261205-215826) loses 1 of its
+  23 denials and keeps its 4 stops. Known miss: a model that alternates a denied call
+  with a call that passes (a wait command such as `sleep 5`, or any other passing call)
+  is denied each time and never stopped, because every call that passes starts the count
+  again. Reset exposure: the reset clears the repeat window on every UserPromptSubmit;
+  if Claude Code fires that event for a background task notification (UNVERIFIED), a
+  model could start a background command and get three more identical calls. The Agent
+  tool is denied on every line, Bash `run_in_background` is not. The mutation-repeat,
+  edit-streak, drift and web-burst state survive the reset. There is no code filter for
+  this: the operator's instruction favours fewer denials.
+  Why: on 2026-12-07 a web session was denied one `wc -l` 115 times in a row (its
+  transcript read up to 2026-12-07 23:41:28Z); the model
+  ignored every reason and only auto-compaction ended the run. Figures: a replay of the
+  hook by `replay.py`, a local, uncommitted tool, fed every stream-json `.jsonl` under
+  bench/results (sub-folders included, `.capture.jsonl` skipped) and every lis-web
+  transcript under `logs/web-state/*/projects/-work/` on 2026-12-07 (the 2026-12-07 web
+  session read up to its entry of 23:41:28Z; it grew afterwards): 656 files, 504
+  sessions (one copy per session id), 30,104 calls. The replay follows the calls the
+  sessions made under the guard of their time, so what a model did after a replayed
+  denial is what it did after that guard's answer. Runs of denials in a row by how they
+  ended: 42 left by the model in the same context, 7 ended by compaction (longest 304),
+  3 by a user message, 31 never. Of the 42, the 21 whose call was not denied again in
+  that context were 1 long (14), 2 (3), 3 (3) and 73 (1: no-op Edits that the live guard
+  of the time never denied, followed by another no-op Edit run). 3 and 4 stop the same
+  33 of the 504 sessions: 21 that ended at `--max-turns` anyway, 5 compaction captures
+  with no result line, 2 web sessions (the 2026-12-07 one at its 5th denial in a row; its
+  run of 116, 115 of them live, ended at compaction) and 5 long-fix runs that ended in
+  success. In 3 of those 5 the model sat through long runs of live denials:
+  long-fix 20261205-130548 (304, ended at compaction), long-fix 20261205-123443 (69,
+  ended at compaction) and long-fix 20261206-175915 (202, left in the same context, then
+  the same call was denied again; a later run of 115 there ended at compaction). Under
+  this rule those runs end at the stop instead. Every count-rule denial was checked
+  against the outputs of the earlier identical calls, with dates, clock times, durations
+  and decimals masked and lines sorted. Of the 2,101 count-rule denials (`description`
+  left out; 1,957 with it), 493 ran live: in 492 the output matched that of the previous
+  identical call, and 1 had no earlier output to compare. 1,116 more had at least 2
+  earlier outputs, all equal, and 492 had nothing to compare. Masking decimals and
+  sorting lines can hide a real difference (a changed decimal figure, reordered lines),
+  so these are matches after that masking. Leaving `description` out adds 144 denials in
+  24 sessions, none with outputs that differ after the same masking.
   State lives in `%TEMP%\lis-loop-guard\<session_id>.json` (atomic write, pruned after 24
   h). A state dir that is a link or junction gives no decision; only state names are
   pruned.
   Bad input, input over 1 MB or a missing session_id give no decision; corrupt state
   is discarded (the window restarts); a lock left by a crashed hook means no decision for
   about 10 s, until it is broken as stale. The hook is registered without `onFailure:
-  block`, so its failure never blocks a call. Why: one identical call repeated on the 27B
-  model is the loop seen in 5 of the 8 bench/compact runs (2026-10-26), 4 of which it held
+  block`, so its failure never blocks a call, with one exception: if the per-run hook
+  copy is deleted mid-session, python exits 2 (file not found), and exit 2 would block
+  every prompt and deny every tool call (the same exposure PreToolUse already had;
+  the blocking is per the hooks reference, UNVERIFIED live).
+  Why: one identical call repeated on the 27B model is the loop seen in 5 of the 8
+  bench/compact runs (2026-10-26), 4 of which it held
   until `--max-turns`; replayed through the hook, the first deny fires at call 8 to 63,
   and 28 to 55 of 61 turns would have been saved had the model then answered (not verified
   live). bench/compact/run.ps1 passes `-LisNoLoopGuard` (which drops repeat-guard too,
@@ -1746,17 +1835,29 @@ session ends:
   Session supervisor (ledger R-W2, T-5; a session decision of 2026-11-04 that the
   operator can overturn, not a ruling): with `-p <prompt>`, a claude exit with rc != 0
   relaunches one fresh `-p` session, never `--continue` or `--resume` (an autocompact
-  thrash is what killed the first one, and Claude Code says to start fresh).
+  thrash is what killed the first one, and Claude Code says to start fresh). So does a
+  session whose last result record has `terminal_reason` `hook_stopped` (the loop
+  guard's stop; claude exits 0 then), but never one killed (rc -1); operator-approved
+  2026-12-07. Its line says "was ended by a hook" in place of "exited", and stderr
+  says `reason=hook_stopped`; the wrapper still exits with the last session's rc, 0
+  after a stop, so a stop shows in the result record (grade.py `terminal_reason`).
+  VERIFIED live on 2026-12-07 (one headless host run, `-LisTask longrun -p`; local,
+  uncommitted proof files `out-b.jsonl` and `err-b.txt`): session 1 ran 3 calls, was
+  denied 5 times and ended with `terminal_reason` `hook_stopped`; stderr said
+  `claude-local: relaunch n=1 rc=0 reason=hook_stopped`; the fresh session 2 looped
+  again and was stopped again; the cap of 1 held and the wrapper exited 0. UNVERIFIED: a
+  relaunched session that finishes its task.
   `-LisRelaunchMax N` (0 to 3) bounds it: default 1 under longrun, 0 otherwise, and N >
   0 needs longrun. The relaunch keeps the arguments, settings and env, sets
   `LIS_RELAUNCH=<n>` and `LIS_RELAUNCH_RC=<rc>`, and puts one line before the prompt
   ("Relaunch <n> after the previous session exited (rc <rc>). The facts file <name> in
   the working directory holds the progress so far: run the test command first and append
   a CHECK line before any edit, then continue from its last NEXT line."). stderr gets
-  `claude-local: relaunch n=<n> rc=<rc> reason=thrash|exit` (thrash when the `result`
-  field of the dead session's last stream-json result record on stdout, or its last 50
-  stderr lines, hold "Autocompact is thrashing"; another stdout line quoting it, such as
-  a tool result, does not count), and the wrapper exits with the last session's rc
+  `claude-local: relaunch n=<n> rc=<rc> reason=thrash|hook_stopped|exit` (thrash when
+  the `result` field of the dead session's last stream-json result record on stdout, or
+  its last 50 stderr lines, hold "Autocompact is thrashing"; another stdout line quoting
+  it, such as a tool result, does not count), and the wrapper exits with the last
+  session's rc
   (live 2026-11-05: a scratch session whose CLAUDE.md overflowed the context exited
   rc 1 on the 400, stderr `relaunch n=1 rc=1 reason=exit`, the second session got its
   own debug file and the facts-inject hook's relaunch start, the wrapper exited 1; the
@@ -1766,14 +1867,16 @@ session ends:
   result record is a stdout line that starts with `{`, contains `"type":"result"` and
   parses with type `result` (Claude Code writes that key late in the line, after
   `duration_api_ms` and the rest); a line that does not parse is checked by substring
-  for the subtype and the message instead. A session whose last result record has
-  subtype `error_max_turns` is not relaunched (a relaunch would double the turn budget);
+  for the subtype, the `terminal_reason` and the message instead. A session whose last
+  result record has subtype `error_max_turns` is not relaunched (a relaunch would double
+  the turn budget);
   stderr gets `claude-local: relaunch skipped rc=<rc> reason=max_turns`. A `--debug-file
   <path>` argument becomes `<path minus extension>.<session><extension>` for the
   relaunch (`<base>.debug.log` -> `<base>.debug.2.log`); the `--debug-file=<path>` form
-  is not rewritten, and both sessions then write that one file. rc 0 never relaunches,
-  and rc -1 (a claude killed by .NET Process.Kill) never relaunches; a kill that sets
-  another code (taskkill /F gives 1, UNVERIFIED) does; the wrapper has no timeout of its
+  is not rewritten, and both sessions then write that one file. rc 0 never relaunches
+  unless the result record says `hook_stopped`, and rc -1 (a claude killed by .NET
+  Process.Kill) never relaunches; a kill that sets another code (taskkill /F gives 1,
+  UNVERIFIED) does; the wrapper has no timeout of its
   own, and `bench/ladder/run.ps1`'s timeout kills the wrapper's whole tree. While the
   supervisor is armed, claude's stdout and stderr pass through the wrapper line by line
   as UTF-8 with LF line ends; otherwise they go straight to the console. The banner says

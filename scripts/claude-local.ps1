@@ -260,7 +260,9 @@
   every .md the session writes inside the working directory and feeds them back.
   -LisNoGuard leaves both hooks out (rules only, set A; used by bench/perm/run.ps1).
   A PreToolUse hook on every tool, scripts/hooks/loop-guard.py, denies the 4th identical
-  call within the last 12 counted calls (docs/SETUP.md step 8). -LisNoGuard drops it too;
+  call within the last 12 counted calls and ends the turn at the 5th denial in a row
+  (docs/SETUP.md step 8); the same script on UserPromptSubmit clears that count and the
+  window when the user sends a new message. -LisNoGuard drops it too;
   -LisNoLoopGuard drops it and repeat-guard (benches that measure raw loop behaviour).
   A PostToolUse, a PostToolUseFailure, a Stop and a SubagentStop hook,
   scripts/hooks/repeat-guard.py, block once 3 of the last 6 assistant replies are
@@ -301,7 +303,10 @@
   treats the log as report-only.
   Session supervisor (ledger R-W2, T-5; a session decision of 2026-11-04 that the operator
   can overturn, not a ruling): under -LisTask longrun with -p <prompt>, a claude exit with
-  rc != 0 relaunches one fresh -p session, at most -LisRelaunchMax N times (0 to 3; the
+  rc != 0, or a session whose last stream-json result record has terminal_reason
+  hook_stopped (a hook ended the turn, as the loop guard's stop does; claude then exits 0;
+  operator-approved 2026-12-07), but never a kill (rc -1),
+  relaunches one fresh -p session, at most -LisRelaunchMax N times (0 to 3; the
   default is 1 under longrun and 0 otherwise; N > 0 needs longrun). Never --continue or
   --resume: the dead session's context (an autocompact thrash) is what ended it, and
   Claude Code itself says to start fresh. The relaunch keeps the arguments, settings and
@@ -309,16 +314,21 @@
   prompt: "Relaunch <n> after the previous session exited (rc <rc>). The facts file
   <name> in the working directory holds the progress so far: run the test command first
   and append a CHECK line before any edit, then continue from its last NEXT line."
-  stderr gets "claude-local: relaunch n=<n> rc=<rc> reason=thrash|exit" (thrash when the
+  After a hook stop the line says "was ended by a hook" in place of "exited".
+  stderr gets "claude-local: relaunch n=<n> rc=<rc> reason=thrash|hook_stopped|exit"
+  (hook_stopped for that result record; thrash when the
   result field of the dead session's last stream-json result record on stdout, where the
   live run of 2026-11-04 printed it, or its last 50 stderr lines hold Claude Code's
   "Autocompact is thrashing" message; any other stdout line, such as a tool result
-  quoting it, does not count) and the wrapper exits with the last session's rc. A result
+  quoting it, does not count) and the wrapper exits with the last session's rc (0 when a
+  hook stop ended it: the stop shows in that session's result record, not in the exit
+  code). A result
   record is any stdout line starting with { that contains "type":"result" and parses
   with type result (Claude Code writes the key late in the line). It is parsed as a
   hashtable, so keys that differ only by case or an empty key, which a real
   permission_denials tool_input can carry, still parse; a line that does not parse is
-  checked by substring for the subtype and the message instead. A session
+  checked by substring for the subtype, the terminal_reason and the message instead.
+  A session
   whose last result record has subtype error_max_turns is not relaunched (a relaunch
   would double the turn budget): stderr gets "claude-local: relaunch skipped rc=<rc>
   reason=max_turns". A "--debug-file <path>" argument becomes <path minus
@@ -1069,7 +1079,7 @@ function Set-LisPolicyModel([object[]]$LeanArgs, [string]$ServerHead, [string]$N
 # A supervised launch: claude's stdout and stderr pass through line by line as UTF-8 with
 # LF ends. Returns the exit code, whether the last stdout result record's result text or
 # the last 50 stderr lines hold Claude Code's autocompact thrash message, and that record's
-# subtype.
+# subtype and terminal_reason.
 function Invoke-LisSession([string]$Exe, [object[]]$Argv) {
     $enc = [Console]::OutputEncoding
     $utf8 = [Text.UTF8Encoding]::new($false)
@@ -1077,6 +1087,7 @@ function Invoke-LisSession([string]$Exe, [object[]]$Argv) {
     $err.AutoFlush = $true
     $tail = [Collections.Generic.Queue[string]]::new()
     $subtype = $null
+    $terminal = $null
     $text = $null
     try {
         [Console]::OutputEncoding = $utf8
@@ -1097,9 +1108,13 @@ function Invoke-LisSession([string]$Exe, [object[]]$Argv) {
                         # A hashtable: plain ConvertFrom-Json throws on keys differing only by
                         # case or an empty key, which a tool_input in permission_denials can carry.
                         $rec = $line | ConvertFrom-Json -AsHashtable
-                        if ($rec['type'] -eq 'result') { $subtype = "$($rec['subtype'])"; $text = "$($rec['result'])" }
+                        if ($rec['type'] -eq 'result') {
+                            $subtype = "$($rec['subtype'])"; $text = "$($rec['result'])"
+                            $terminal = "$($rec['terminal_reason'])"
+                        }
                     } catch {
                         $subtype = if ($line.Contains('"subtype":"error_max_turns"')) { 'error_max_turns' }
+                        $terminal = if ($line.Contains('"terminal_reason":"hook_stopped"')) { 'hook_stopped' }
                         $text = if ($line.Contains('Autocompact is thrashing')) { 'Autocompact is thrashing' }
                     }
                 }
@@ -1111,7 +1126,8 @@ function Invoke-LisSession([string]$Exe, [object[]]$Argv) {
         $err.Flush()
     }
     $thrash = [bool]@(@($text) + @($tail) | Where-Object { $_ -match 'Autocompact is thrashing' }).Count
-    return $rc, $thrash, $subtype
+    # As strings: an `if` that assigns nothing leaves no value and would shift the list.
+    return $rc, $thrash, "$subtype", "$terminal"
 }
 # In the lis-web container the host's server is host.docker.internal (it stays bound to
 # 127.0.0.1 on the host; Docker Desktop forwards); no caller override.
@@ -1286,7 +1302,7 @@ function Write-LisBanner {
     if ($LisTask -eq 'longrun') { $e.WriteLine("claude-local: facts inject log: $injectLog") }
     if ($LisTask -eq 'longrun') {
         $e.WriteLine('claude-local: relaunch: ' + $(if ($relaunchOn) {
-                    "max $LisRelaunchMax (a fresh -p session after an exit with rc != 0)" }
+                    "max $LisRelaunchMax (a fresh -p session after an exit with rc != 0 or a hook stop)" }
                 elseif ($LisRelaunchMax) { 'off (no -p <prompt> to relaunch)' }
                 else { 'off (-LisRelaunchMax 0)' }))
     }
@@ -1380,6 +1396,12 @@ try {
                     matcher = '*'
                     hooks   = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$loop`""; timeout = 5 })
                 })
+            # The same script on a new user message clears its repeat window and stop
+            # count; it prints nothing there (UserPromptSubmit stdout reaches the
+            # context).
+            $cfg.hooks['UserPromptSubmit'] = @($cfg.hooks['UserPromptSubmit'] | Where-Object { $_ }) + @([ordered]@{
+                    hooks = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$loop`""; timeout = 5 })
+                })
             # repeat-guard (ledger W-22): blocks when 3 of the last 6 replies are near-identical,
             # after a tool call (PostToolUse, PostToolUseFailure: inside the turn) or at a stop;
             # no matcher (every tool, every agent type; Stop has none); no onFailure = 'block',
@@ -1464,27 +1486,31 @@ try {
         foreach ($k in $set.Keys) { Set-Item "env:$k" $set[$k] }
         foreach ($k in $unset) { Remove-Item "env:$k" -ErrorAction Ignore }
         # The supervisor (docstring): a fresh -p session after rc != 0, at most
-        # -LisRelaunchMax times; never after rc 0, a kill (rc -1) or the turn limit.
+        # -LisRelaunchMax times; never after rc 0 (unless a hook ended the session), a
+        # kill (rc -1) or the turn limit.
         $runArgs = [object[]]@($claudeArgs)
         $relaunches = 0
         while ($true) {
             if ($relaunchOn) {
-                $code, $thrash, $subtype = Invoke-LisSession $claudeExe (@('--settings', $settings) + $leanArgs + $runArgs)
+                $code, $thrash, $subtype, $terminal = Invoke-LisSession $claudeExe (@('--settings', $settings) + $leanArgs + $runArgs)
             } else {
                 & $claudeExe --settings $settings @leanArgs @runArgs
                 $code = $LASTEXITCODE
             }
-            if (-not $relaunchOn -or $code -in @(0, -1) -or $relaunches -ge $LisRelaunchMax) { break }
+            $stopped = $relaunchOn -and $code -ne -1 -and $terminal -eq 'hook_stopped'
+            if (-not $relaunchOn -or ($code -in @(0, -1) -and -not $stopped) -or
+                $relaunches -ge $LisRelaunchMax) { break }
             if ($subtype -eq 'error_max_turns') {
                 [Console]::Error.WriteLine("claude-local: relaunch skipped rc=$code reason=max_turns")
                 break
             }
             $relaunches++
-            $why = if ($thrash) { 'thrash' } else { 'exit' }
+            $why = if ($thrash) { 'thrash' } elseif ($stopped) { 'hook_stopped' } else { 'exit' }
             [Console]::Error.WriteLine("claude-local: relaunch n=$relaunches rc=$code reason=$why")
             $env:LIS_RELAUNCH = "$relaunches"
             $env:LIS_RELAUNCH_RC = "$code"
-            $runArgs[$promptAt] = ("Relaunch $relaunches after the previous session exited (rc $code). " +
+            $ended = if ($stopped) { 'was ended by a hook' } else { 'exited' }
+            $runArgs[$promptAt] = ("Relaunch $relaunches after the previous session $ended (rc $code). " +
                 "The facts file $factsFile in the working directory holds the progress so far: run " +
                 'the test command first and append a CHECK line before any edit, then continue ' +
                 "from its last NEXT line.`n" + $claudeArgs[$promptAt])

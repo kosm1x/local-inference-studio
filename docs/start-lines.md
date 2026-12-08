@@ -65,8 +65,12 @@ Conventions:
 All host lines deny WebFetch, WebSearch, Agent, Workflow and the PowerShell tool, run
 `scripts/hooks/lis-guard.py` on every Bash command (critical writes denied),
 `scripts/hooks/loop-guard.py` on every tool (the 4th identical call within the last 12
-denied) and `scripts/verify-doc.py` after every Markdown write inside the working
-directory. The hook copies live in a read-only per-run folder under the temp root and
+denied; after 4 denials in a row the next one also ends the turn, verified on a
+headless `-p` run and UNVERIFIED interactively; a new user message resets that count,
+verified live only as the hook running on the first prompt of a headless host run, a
+reset between two prompts of one live session UNVERIFIED) and
+`scripts/verify-doc.py` after every Markdown write inside the working directory.
+The hook copies live in a read-only per-run folder under the temp root and
 stay there after exit. Your user-scope CLAUDE.md and `rules\` files load in every host
 session; only the user settings file (allow/deny rules, hooks, env, plugins) is held
 back unless `-LisFull` or `-LisUserScope` loads it.
@@ -144,13 +148,18 @@ back unless `-LisFull` or `-LisUserScope` loads it.
 
 - Use when: an unattended multi-hour job: fix all failing modules, migrate a dataset,
   work through a checklist. The long-fix shape of the ladder.
-- What: longrun in batch with the supervisor armed. A claude exit with rc != 0 starts
+- What: longrun in batch with the supervisor armed. A claude exit with rc != 0, or a
+  loop-guard stop (exit 0, `terminal_reason` `hook_stopped`), starts
   one fresh `-p` session (never `--continue`); the facts file comes back through the
   SessionStart hook and the prompt tells it to run the test command and append a CHECK
   line before any edit. The default is 1 under longrun; 0 to 3 allowed; N > 0 needs
   longrun.
-- Pros: designed to survive an autocompact thrash or a one-off crash. UNVERIFIED: no
-  relaunched session has yet finished live (ledger R-W2 stays BUILT).
+- Pros: designed to survive an autocompact thrash or a one-off crash. The relaunch
+  after a loop-guard stop is VERIFIED live (one headless host run on 2026-12-07, local
+  uncommitted proof files `out-b.jsonl` and `err-b.txt`: session 1 stopped, stderr
+  `relaunch n=1 rc=0 reason=hook_stopped`, the fresh session looped and was stopped
+  again, the cap of 1 held, wrapper exit 0). UNVERIFIED: no relaunched session has yet
+  finished its task live (ledger R-W2 stays BUILT).
 - Cons: a deterministic cause ends the relaunch the same way (the live relaunch died
   twice on a 1.5 MB CLAUDE.md); a session that ended on `max_turns` is not relaunched;
   a claude killed by .NET Process.Kill (rc -1) never is; a bench timeout kills the

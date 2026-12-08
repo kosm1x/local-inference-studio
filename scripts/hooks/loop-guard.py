@@ -1,9 +1,11 @@
 """loop-guard: PreToolUse hook (matcher *) that denies an identical tool call repeated in a loop.
 
 Rule, per session: keep the last WINDOW counted calls as hashes of (tool_name, canonical
-JSON of tool_input). An incoming call identical to >= THRESHOLD of them is denied; the
-first and second repeat always pass. Write/Edit/MultiEdit/NotebookEdit are never counted
-in the window; a mutation that differs from the previous one clears the window, because a
+JSON of tool_input; for Bash and PowerShell without the description field, so a reworded
+description does not make a new call). An incoming call identical to >= THRESHOLD of them
+is denied; the first and second repeat always pass.
+Write/Edit/MultiEdit/NotebookEdit are never counted in the window; a mutation that
+differs from the previous one clears the window, because a
 re-read or a re-run test after a change is not a loop. A mutation identical to the
 previous two mutations (the third in a row; other calls in between do not break the run)
 is denied: it usually changes nothing on disk. More than EDIT_STREAK_MAX mutations in a
@@ -22,6 +24,16 @@ its class (search: query words a superset of, or overlapping at Jaccard >= DRIFT
 with, the previous ones; read: the same page) is denied from the third drift repeat
 in a row on (a non-matching call of the class resets the run, other tools do not). More
 than WEB_BURST_MAX searches in a row with no non-web tool call between them are denied.
+Stop rule: after STOP_AFTER denials in a row (any rule above), the next denial also ends
+the turn: the output adds "continue": false and a stopReason to the deny. A call that
+passes, or a stop, starts the count again. Verified live 2026-12-07 on one headless (-p)
+host run of Claude Code 2.1.339: the turn ended at the 5th denial in a row, the result
+record carried terminal_reason hook_stopped and claude exited 0. UNVERIFIED for
+interactive and lis-web sessions and for parallel tool calls.
+A UserPromptSubmit event (a new user message) clears the repeat window and the stop
+count, prints nothing and exits 0: a re-read the user asks for after changing a file is
+not a loop. The mutation, edit-streak, drift and web-burst state is kept. Any other
+hook_event_name gives no decision and no state change; a missing one reads as PreToolUse.
 
 State: <tempdir>/lis-loop-guard/<session_id lowercased>.json, written atomically under a
 lock file; a lock older than LOCK_STALE_S is broken. State files older than 24 h are
@@ -72,6 +84,12 @@ WEB_BURST_MAX = 20     # searches in a row; the next one is denied (operator rul
 # in docs/SETUP.md step 8): every longest streak over 6 came from a run churning one file
 # (11, 13, 29, 76).
 EDIT_STREAK_MAX = 10
+# Denials in a row (any rule); the next one also ends the turn. Measured 2026-12-07 by a
+# replay of this rule over the local bench/results and lis-web transcripts (504 sessions):
+# every run the model left by itself in the same context, without the same call denied
+# again later, was at most 3 long (a 73-run of no-op Edits the live guard never saw
+# aside). 3 and 4 stop the same 33 sessions there; 4 keeps one call of margin.
+STOP_AFTER = 4
 # file_path in the raw text of an input that failed to parse (__unparsedToolInput)
 RAW_PATH_RE = re.compile(r'"(?:file|notebook)_path"\s*:\s*"((?:[^"\\]|\\.)+)"')
 
@@ -97,6 +115,9 @@ def real_dir(d):
 
 
 def call_hash(tool_name, tool_input):
+    # a reworded description is the same command (2026-12-07)
+    if tool_name in SHELL_TOOLS:
+        tool_input = {k: v for k, v in tool_input.items() if k != 'description'}
     canon = json.dumps(tool_input, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     return hashlib.sha256((tool_name + '\0' + canon).encode('utf-8')).hexdigest()[:16]
 
@@ -104,7 +125,7 @@ def call_hash(tool_name, tool_input):
 def fresh():
     return {'calls': [], 'denied': {}, 'last_mut': None, 'mut_repeat': 0,
             'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0,
-            'edit_path': None, 'edit_run': 0}
+            'edit_path': None, 'edit_run': 0, 'deny_run': 0}
 
 
 def load(path):
@@ -125,7 +146,7 @@ def load(path):
     if not (isinstance(r, int) and not isinstance(r, bool) and r >= 0):
         return fresh()
     for k, v in (('drift_prev', {}), ('drift_run', {}), ('drift_denied', {}), ('web_run', 0),
-                 ('edit_path', None), ('edit_run', 0)):
+                 ('edit_path', None), ('edit_run', 0), ('deny_run', 0)):
         s.setdefault(k, v)
     p, w = s['drift_prev'], s['web_run']
 
@@ -139,6 +160,8 @@ def load(path):
             and count(w) and count(s['edit_run'])
             and (s['edit_path'] is None or isinstance(s['edit_path'], str))):
         return fresh()
+    if not count(s['deny_run']):
+        s['deny_run'] = 0  # a bad stop count restarts that count only, not the window
     s['calls'] = s['calls'][-WINDOW:]
     return s
 
@@ -290,6 +313,26 @@ def step(state, tool_name, tool_input):
     return None, dict(state, calls=calls, denied=denied, **web)
 
 
+def stop_reason(tool_name, n):
+    name = tool_name.encode('ascii', 'backslashreplace').decode('ascii')
+    return (f'loop guard: ended the turn. The model made {n} tool calls in a row that the loop '
+            f'guard denied (the last one {name}) and kept repeating them. Send a new message '
+            'to continue.')
+
+
+def guard(state, tool_name, tool_input):
+    """step() plus the stop rule: returns (decision or None, new state), decision =
+    (kind, reason, stopReason or None). STOP_AFTER denials in a row: the next one ends the
+    turn as well; any call that passes, or a stop, starts the count again."""
+    d, new = step(state, tool_name, tool_input)
+    if not d:
+        return None, dict(new, deny_run=0)
+    run = state['deny_run'] + 1
+    if run > STOP_AFTER:
+        return (d[0], d[1], stop_reason(tool_name, run)), dict(new, deny_run=0)
+    return (d[0], d[1], None), dict(new, deny_run=run)
+
+
 def prune(d, now):
     try:
         names = os.listdir(d)
@@ -344,9 +387,13 @@ def run(raw):
     data = json.loads(raw)
     if not isinstance(data, dict):
         return None
+    ev = data.get('hook_event_name')
+    prompt = ev == 'UserPromptSubmit'
+    if not (prompt or ev in (None, 'PreToolUse')):
+        return None  # an event this guard does not handle: no decision, no state change
     sid, tool, ti = data.get('session_id'), data.get('tool_name'), data.get('tool_input')
-    if not (isinstance(sid, str) and SESSION_RE.fullmatch(sid) and isinstance(tool, str)
-            and tool and isinstance(ti, dict)):
+    if not (isinstance(sid, str) and SESSION_RE.fullmatch(sid)
+            and (prompt or (isinstance(tool, str) and tool and isinstance(ti, dict)))):
         return None
     d = state_dir()
     os.makedirs(d, exist_ok=True)
@@ -360,7 +407,10 @@ def run(raw):
         sys.stderr.write('loop-guard: state busy; no decision\n')
         return None
     try:
-        decision, new = step(load(path), tool, ti)
+        if prompt:  # a new user message: the repeat window and the stop count start again
+            save(path, dict(load(path), calls=[], denied={}, deny_run=0))
+            return None
+        decision, new = guard(load(path), tool, ti)
         save(path, new)
     finally:
         try:
@@ -376,9 +426,12 @@ def main():
     except Exception:  # never block a session on a guard bug: no decision
         return 0
     if decision:
-        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
-                                                 'permissionDecision': decision[0],
-                                                 'permissionDecisionReason': decision[1]}}))
+        out = {'hookSpecificOutput': {'hookEventName': 'PreToolUse',
+                                      'permissionDecision': decision[0],
+                                      'permissionDecisionReason': decision[1]}}
+        if decision[2]:  # end the turn; the deny above still blocks this call
+            out = dict({'continue': False, 'stopReason': decision[2]}, **out)
+        print(json.dumps(out))
     return 0
 
 

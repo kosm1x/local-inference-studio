@@ -248,7 +248,11 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
 - [scripts/hooks/loop-guard.py](scripts/hooks/loop-guard.py) - PreToolUse hook on every
   tool that denies a call identical to 3 or more of the session's last 12 counted calls,
   the loop seen in 5 of the 8 bench/compact runs (2026-10-26), 4 of which it held until
-  `--max-turns` (`-LisNoLoopGuard` drops it; docs/SETUP.md step 8)
+  `--max-turns`; after 4 denials in a row the next one also ends the turn (verified on a
+  headless host run, UNVERIFIED interactively and in lis-web) and a new user message
+  resets the count (verified live only as the hook running on the first prompt of a
+  headless host run; a reset between two prompts of one live session is UNVERIFIED;
+  `-LisNoLoopGuard` drops it; docs/SETUP.md step 8)
 - [bench/README.md](bench/README.md) — P3 bench result schema
 
 ## Rules

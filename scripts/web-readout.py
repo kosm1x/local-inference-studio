@@ -8,7 +8,10 @@ on the path below <path>, plus <path>'s own name). Per transcript: first/last ti
 and duration, row count (malformed lines counted), compactions, tool calls by name,
 denial rows by `toolDenialKind`, hook denials (`PreToolUse:<tool> hook error: <hook>:
 <reason>`) by hook and by reason, other error results, the longest run of
-byte-identical consecutive Bash commands and the MCP tool error count.
+byte-identical consecutive Bash commands, the MCP tool error count and hook stops (turns
+a hook ended, as the loop guard's stop does: a transcript's `hook_stopped_continuation`
+attachment row, with its hook name and stopReason, or a stream-json result record with
+`terminal_reason` `hook_stopped`, which carries no stopReason).
 Only `assistant` tool_use and `user` tool_result blocks with a string id count:
 `api-request-blob` rows repeat message content and would double-count. --since ISO
 keeps rows stamped at or after ISO (a naive ISO is read as UTC; unstamped rows are
@@ -126,6 +129,7 @@ def readout(path, since=None, rx=None):
     rows = bad = comp_b = comp_s = mcp_err = 0
     first = last = None
     tools, kinds, hooks, reasons, errors = Counter(), Counter(), Counter(), Counter(), Counter()
+    stops = Counter()
     uses, bash, results = {}, [], {}
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
@@ -146,6 +150,13 @@ def readout(path, since=None, rx=None):
                 first, last = first or ts, ts
             comp_b += o.get('subtype') == 'compact_boundary'
             comp_s += o.get('isCompactSummary') is True
+            att = o.get('attachment')
+            if o.get('type') == 'attachment' and isinstance(att, dict) \
+                    and att.get('type') == 'hook_stopped_continuation':
+                stops[(clip(att.get('hookName') or '?', 40),
+                       clip(att.get('message') or '', 240))] += 1
+            elif o.get('type') == 'result' and o.get('terminal_reason') == 'hook_stopped':
+                stops[('result record', '(no stopReason in stream-json)')] += 1
             kind = clip(o['toolDenialKind'], 40) if o.get('toolDenialKind') else None
             if kind and o.get('type') == 'user':
                 kinds[kind] += 1
@@ -184,7 +195,9 @@ def readout(path, since=None, rx=None):
            'hook_reasons': [[h, r, n] for (h, r), n in reasons.most_common(10)],
            'other_errors': [[t, n] for t, n in errors.most_common(5)],
            'identical_bash_run': {'count': best[0], 'command': clip(best[1], 120)},
-           'mcp_errors': mcp_err}
+           'mcp_errors': mcp_err,
+           'hook_stops': {'count': sum(stops.values()),
+                          'reasons': [[h, r, n] for (h, r), n in stops.most_common(10)]}}
     if rx is not None:
         out['grep'] = [{'timestamp': ts, 'verdict': results.get(i, ('no-result', ''))[0],
                         'result': results.get(i, ('', ''))[1], 'command': clip(cmd, 160)}
@@ -209,6 +222,8 @@ def text_of(r):
     run = r['identical_bash_run']
     lines.append(f"longest identical Bash run: {run['count']}"
                  + (f"x  {run['command']}" if run['count'] else ''))
+    lines.append(f"hook stops (turn ended by a hook): {r['hook_stops']['count']}")
+    lines += [f'  {n:4d}  {h}: {t}' for h, t, n in r['hook_stops']['reasons']]
     if 'grep' in r:
         lines.append(f"grep: {len(r['grep'])} matching Bash calls")
         lines += [f"  {g['timestamp']}  {g['verdict']}  [{g['result']}]  {g['command']}"

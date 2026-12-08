@@ -783,6 +783,14 @@ will reliably decline them. A web session keeps:
   It denies the third near-repeat in a row of a search (the same words reordered or
   extended, on any search tool) or of a read (the same page), and a 21st search in a row
   (W-21: one session ran 31 such searches).
+  A Bash or PowerShell call with only a reworded `description` is the same call. After 4
+  denials in a row the next denial also ends the turn (`"continue": false` with a
+  `stopReason`; a 2026-12-07 web session was denied one `wc -l` 115 times in a row, its
+  transcript read up to 2026-12-07 23:41:28Z), and a new user message resets that count.
+  The stop is verified on a headless run on the host and UNVERIFIED in a lis-web
+  container session. The hook running on UserPromptSubmit is verified live only on the
+  first prompt of a headless host run; a reset between two prompts of one live session,
+  lis-web included, is UNVERIFIED (docs/SETUP.md step 8).
   A PostToolUse and PostToolUseFailure hook, `repeat-guard.py` (also on Stop and
   SubagentStop), blocks once 3 of the last 6 assistant replies are near-identical
   (W-22: the same analysis paragraph repeated 12 to 14 times in two loops on 2026-11-10

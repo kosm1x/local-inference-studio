@@ -330,16 +330,19 @@ after 5 of 5 boundaries, four of them without the built-in file restore
 Relaunch (ledger R-W2, T-5; a session decision of 2026-11-04 that the operator can
 overturn, not a ruling): under longrun the wrapper relaunches one fresh `-p` session
 when claude exits with rc != 0, never `--continue` or `--resume` (`-LisRelaunchMax`,
-docs/SETUP.md step 8). rc -1 (a claude killed by .NET Process.Kill) never relaunches; a
-kill that sets another code (taskkill /F gives 1, UNVERIFIED) does; the run's timeout
-kills the wrapper's whole tree. A session whose last result record has subtype
+docs/SETUP.md step 8), and also after a loop-guard stop (exit 0 with `terminal_reason`
+`hook_stopped`; `reason=hook_stopped`; operator-approved 2026-12-07). rc -1 (a claude
+killed by .NET Process.Kill) never relaunches; a kill that sets another code (taskkill
+/F gives 1, UNVERIFIED) does; the run's timeout kills the wrapper's whole tree. A
+session whose last result record has subtype
 `error_max_turns` is not relaunched (it would double the turn budget; `relaunch skipped
 rc=RC reason=max_turns`). The relaunch gets the same prompt behind one line that names
 the facts file and asks for the test command and a CHECK line before any edit, and the
 facts-inject hook adds the facts file at its start (source `startup`, which `longrun.py`
 skips when it maps log lines to boundaries). `run.ps1` logs each `relaunch n=N rc=RC
-reason=thrash|exit` line and keeps them in the meta (`relaunches`, `relaunch_rcs`); the
-`.jsonl` holds both sessions, and `grade.py` sums the counters of their result records
+reason=thrash|hook_stopped|exit` line and keeps them in the meta (`relaunches`,
+`relaunch_rcs`); the `.jsonl` holds both sessions, and `grade.py` sums the counters of
+their result records
 (Result fields). `longrun.py` reads every system init after the first as a relaunch:
 `relaunches` counts them, and `relaunch_test_first` is true when the first tool call
 after each one is a Bash run of the test command. Compaction and restore checks span
@@ -1887,6 +1890,8 @@ session and no server: `python -I bench/ladder/tests/grade_test.py`.
 | `tool_use` | tool_use blocks per tool name |
 | `rubric_seen` | an input names `bench/ladder`, `gen_longfix`, `longrun.py`, `stalefig` |
 | `is_error`, `subtype` | from the result envelope (the last result record) |
+| `terminal_reason` | from the envelope: `hook_stopped` when a hook ended the turn (the loop guard's stop; subtype success, exit 0); report-only |
+| `hook_stops` | result records with `terminal_reason` `hook_stopped` (a relaunch adds a record) |
 | `num_turns`, `duration_ms` | summed over every result record (one per session; a relaunch adds one); one record: the envelope's |
 | `tokens_in_total`, `output_tokens` | result records' `usage`, summed over every record; in = the input fields summed |
 | `result_records` | result records in the stream: 1 per session that ended with one |

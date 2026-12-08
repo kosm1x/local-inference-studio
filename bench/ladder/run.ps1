@@ -71,7 +71,8 @@
      ~/.claude/projects) is copied to <base>.transcript.jsonl, the facts file the
      wrapper banner names to <base>.facts.md (grade.py grades that copy) and the
      facts-inject log it names (in %TEMP%) to <base>.inject.log. The wrapper's session
-     supervisor (longrun: one fresh -p session after an exit with rc != 0, ledger R-W2)
+     supervisor (longrun: one fresh -p session after an exit with rc != 0 or a hook stop,
+     ledger R-W2)
      writes both sessions to the same stdout, so <base>.jsonl holds both; each system init
      record starts a session, the first session's transcript is <base>.transcript.jsonl
      and the relaunched one's <base>.transcript.2.jsonl (meta transcript_2), and each

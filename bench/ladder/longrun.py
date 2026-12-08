@@ -91,7 +91,8 @@ violation (report-only). Log lines with source=startup (the start of a relaunche
 below) are not compactions: the k-th line and the count skip them.
 Relaunch (ledger R-W2, T-5; report-only, outside bar_met and instruction_violations; the
 long-fix bar is unchanged): scripts/claude-local.ps1 may relaunch a longrun session that
-exited with rc != 0, and run.ps1's stdout then holds both sessions, so one stream has two
+exited with rc != 0 or a hook ended (terminal_reason hook_stopped), and run.ps1's stdout
+then holds both sessions, so one stream has two
 system init records. Each init after the first is a relaunch boundary: relaunches counts
 them; relaunch_test_first is true when the first tool call after every relaunch init is a
 test-command run, else false (null without a relaunch). The transcript fields (restore,

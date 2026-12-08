@@ -512,6 +512,18 @@ def check_hook_settings(name, cfg, want, err):
         check(f'hook copies {name}: repeat-guard on PostToolUse, PostToolUseFailure, Stop and '
               'SubagentStop, no matcher', sorted(rg) == [(ev, '') for ev in evs]
               and not nomatch, f'{rg} {nomatch}')
+    if 'loop-guard.py' in want:   # PreToolUse on every tool; UserPromptSubmit resets it
+        lg = sorted(ev for ev, p, _ in hooks if p.endswith('/loop-guard.py'))
+        pre = [g.get('matcher') for g in cfg['hooks'].get('PreToolUse', [])
+               if any('loop-guard.py' in h['command'] for h in g['hooks'])]
+        ups = cfg['hooks'].get('UserPromptSubmit', [])
+        check(f'hook copies {name}: loop-guard on PreToolUse (matcher *) and UserPromptSubmit '
+              '(no matcher, nothing else there)', lg == ['PreToolUse', 'UserPromptSubmit']
+              and pre == ['*'] and len(ups) == 1 and 'matcher' not in ups[0]
+              and len(ups[0]['hooks']) == 1, f'{lg} {pre} {ups}')
+    else:
+        check(f'hook copies {name}: no UserPromptSubmit hook without loop-guard',
+              'UserPromptSubmit' not in cfg['hooks'], f"{list(cfg['hooks'])}")
     vd = [rest for _, p, rest in hooks if p.endswith('/verify-doc.py')]
     check(f'hook copies {name}: verify-doc gets --script <repo>/scripts/verify-doc.py (audit C1)',
           vd == [f' --hook --script "{REPO.replace(os.sep, "/")}/scripts/verify-doc.py"'], f'{vd}')
@@ -1135,9 +1147,12 @@ def test_watchdog(port):
 # line on stdout), 'maxturns:RC' (a result record with subtype error_max_turns) or
 # 'badmax:RC' (that record cut short, so it does not parse) or 'casekeys:RC' (subtype
 # success, permission_denials holding a tool_input with keys Path and path and a nested
-# "subtype":"error_max_turns": only a parse reads success). The result record keeps
-# Claude Code's key order, "type" near the end. It talks to no server. An optional argument
-# is a wrapper file to test instead (used to prove that wrapper mutants go red).
+# "subtype":"error_max_turns": only a parse reads success), 'hookstop:RC' (subtype
+# success, terminal_reason hook_stopped, as the live loop-guard stop of 2026-12-07
+# printed it) or 'badstop:RC' (that record cut short, so it does not parse). The result
+# record keeps Claude Code's key order, "type" near the end. It talks to no server. An
+# optional argument is a wrapper file to test instead (used to prove that wrapper
+# mutants go red).
 WRAPPER = os.path.abspath(sys.argv.pop(1)) if len(sys.argv) > 1 \
     else os.path.join(REPO, 'scripts', 'claude-local.ps1')
 THRASH = ('Autocompact is thrashing: the context refilled to the limit within 3 turns of the '
@@ -1177,6 +1192,8 @@ class Claude {
     // type near the end), values shortened. badmax: the same record cut short (no closing
     // brace), so it does not parse.
     bool max = mode.StartsWith("maxturns:") || mode.StartsWith("badmax:");
+    bool stop = mode.StartsWith("hookstop:") || mode.StartsWith("badstop:");
+    bool cut = mode.StartsWith("badmax:") || mode.StartsWith("badstop:");
     // casekeys: valid JSON a plain ConvertFrom-Json refuses (keys differing only by case); the
     // nested subtype key makes the substring fallback answer differently from a parse.
     string casekeys = "[{\"tool_name\":\"Bash\",\"tool_input\":{\"Path\":\"a\",\"path\":\"b\","
@@ -1184,11 +1201,11 @@ class Claude {
     string res = "{\"duration_api_ms\":1,\"stop_reason\":\"stop_sequence\",\"session_id\":\"stub-"
       + n + "-r\",\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1},"
       + "\"permission_denials\":" + (mode.StartsWith("casekeys:") ? casekeys : "[]")
-      + ",\"terminal_reason\":\"completed\",\"is_error\":false,"
+      + ",\"terminal_reason\":\"" + (stop ? "hook_stopped" : "completed") + "\",\"is_error\":false,"
       + "\"num_turns\":1,\"subtype\":\"" + (max ? "error_max_turns" : "success")
       + "\",\"api_error\":null,\"result\":\"" + (mode.StartsWith("thrash:") ? msg : "stub " + n)
       + "\",\"type\":\"result\",\"duration_ms\":1";
-    o.WriteLine(mode.StartsWith("badmax:") ? res : res + "}");
+    o.WriteLine(cut ? res : res + "}");
     e.WriteLine("stub stderr " + n + " \u26a0");
     return rc;
   }
@@ -1197,8 +1214,8 @@ class Claude {
 PROMPT = 'Fix the failing tests; the facts file is your record.'
 
 
-def relaunch_prefix(n, rc, facts):
-    return (f'Relaunch {n} after the previous session exited (rc {rc}). The facts file {facts} '
+def relaunch_prefix(n, rc, facts, ended='exited'):
+    return (f'Relaunch {n} after the previous session {ended} (rc {rc}). The facts file {facts} '
             'in the working directory holds the progress so far: run the test command first and '
             'append a CHECK line before any edit, then continue from its last NEXT line.\n')
 
@@ -1349,6 +1366,37 @@ def test_relaunch():
               rc in (-1, 0xFFFFFFFF) and len(calls) == 1 and not lines(err), f'{rc} {err}')
         rc, _, err, calls = run_supervised(tmp, longrun, ['exit:0', 'exit:0'])
         check('supervisor: rc 0 -> no relaunch',
+              rc == 0 and len(calls) == 1 and not lines(err), err)
+        # A hook stop (the loop guard's): claude exits 0 with terminal_reason hook_stopped
+        rc, _, err, calls = run_supervised(tmp, longrun, ['hookstop:0', 'exit:0'])
+        check('supervisor: a hook stop at rc 0 -> one relaunch, reason=hook_stopped, exit 0',
+              rc == 0 and len(calls) == 2
+              and lines(err) == ['claude-local: relaunch n=1 rc=0 reason=hook_stopped'], err)
+        if len(calls) == 2:
+            name = calls[1][1]['LIS_FACTS_FILE']
+            check('supervisor: after a hook stop the prompt says "was ended by a hook", '
+                  'LIS_RELAUNCH_RC 0', relaunch_prefix(1, 0, name, 'was ended by a hook') + PROMPT
+                  in calls[1][0] and calls[1][1]['LIS_RELAUNCH_RC'] == '0',
+                  repr(calls[1][0][-3:]))
+        rc, _, err, calls = run_supervised(tmp, longrun, ['hookstop:0', 'hookstop:0', 'exit:0'])
+        check('supervisor: hook stops are capped by -LisRelaunchMax (1); exit = the last rc 0',
+              rc == 0 and len(calls) == 2
+              and lines(err) == ['claude-local: relaunch n=1 rc=0 reason=hook_stopped'], err)
+        rc, _, err, calls = run_supervised(tmp, ['-LisRelaunchMax', '2'] + longrun,
+                                           ['badstop:0', 'exit:1', 'exit:0'])
+        check('supervisor: an unparsable hook_stopped record still relaunches (substring), '
+              'then rc 1 -> reason=exit', rc == 0 and len(calls) == 3 and lines(err) == [
+                  'claude-local: relaunch n=1 rc=0 reason=hook_stopped',
+                  'claude-local: relaunch n=2 rc=1 reason=exit'], err)
+        rc, _, err, calls = run_supervised(tmp, longrun, ['hookstop:-1', 'exit:0'])
+        check('supervisor: a hook_stopped record with rc -1 (a kill) -> no relaunch',
+              rc in (-1, 0xFFFFFFFF) and len(calls) == 1 and not lines(err), f'{rc} {err}')
+        rc, _, err, calls = run_supervised(tmp, ['-LisRelaunchMax', '0'] + longrun,
+                                           ['hookstop:0', 'exit:0'])
+        check('supervisor: -LisRelaunchMax 0 -> no relaunch after a hook stop',
+              rc == 0 and len(calls) == 1 and not lines(err), err)
+        rc, _, err, calls = run_supervised(tmp, ['-p', PROMPT], ['hookstop:0', 'exit:0'])
+        check('supervisor: no -LisTask -> no relaunch after a hook stop',
               rc == 0 and len(calls) == 1 and not lines(err), err)
         rc, _, err, calls = run_supervised(tmp, ['-p', PROMPT], ['exit:1', 'exit:0'])
         check('supervisor: no -LisTask -> off, no relaunch, rc 1',

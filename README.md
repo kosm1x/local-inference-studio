@@ -139,8 +139,9 @@ the template automatically for files under `models/qwen3.8-27b-uncensored` and
 `models/qwen3.8-27b-gsq-rco`; MTP is added for the fallback file only at `-Ctx`
 65536 or below (`-NoMtp` turns it off); without the template Claude Code
 gets HTTP 500 ("System message must be at the beginning."). `claude-local.ps1` sets
-Claude Code's context window to 131072 to match, and (ruling 13) starts every session
-with the lean set: `--tools Bash,Read,Edit,Write,Glob,Grep,Skill`, no MCP servers and a
+Claude Code's context window to 114688, or 131072 in `-LisWeb` sessions (docs/SETUP.md),
+and (ruling 13) starts every session with the lean set:
+`--tools Bash,Read,Edit,Write,Glob,Grep,Skill`, no MCP servers and a
 one-model policy appended to the system prompt (plus evidence rules and a machine-survey
 checklist since 2026-10-25; 540 tokens, +388; TEST 6 loop guards add 101), hooks on;
 before the loop guards a fresh session's first prompt is about 12,735 tokens from a
@@ -226,7 +227,7 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
   its tests (`node --test web/test/*.test.mjs`)
 - [config/models.md](config/models.md) — tracked model candidates
 - [config/claude-settings.json](config/claude-settings.json) — `--settings` overlay used
-  by `claude-local.ps1` (model + subagent model = `local`, auto-compact window 131072,
+  by `claude-local.ps1` (model + subagent model = `local`, auto-compact window 114688,
   WebSearch, WebFetch, Agent, Workflow, the PowerShell tool and three Playwright MCP
   tools denied, rule set A: read-only allow and critical-write ask rules, ruling 15);
   the wrapper adds the `scripts/hooks/lis-guard.py` payload hook, run from a read-only

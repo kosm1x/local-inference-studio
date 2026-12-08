@@ -1488,6 +1488,36 @@ def test_inner_key(tmp):
           f'{rc} {seen} {err[-400:]}')
 
 
+def test_inner_ctx():
+    """In the container: -LisWeb without -LisContextTokens gets the server's whole 131072
+    (operator 2026-12-07, web sessions only); an explicit value wins; no -LisWeb, 114688."""
+    for extra, want in ((['-LisWeb'], '131072'), (['-LisWeb', '-LisTask', 'review'], '131072'),
+                        (['-LisWeb', '-LisContextTokens', '65536'], '65536'),
+                        (['-LisWeb', '-LisContextTokens', '114688'], '114688'), ([], '114688')):
+        rc, argv, cfg, mcp, out, err = print_args(extra)
+        got = ((cfg or {}).get('env') or {}).get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+        check(f'container ctx: {" ".join(extra) or "no -LisWeb"} -> settings env '
+              f'CLAUDE_CODE_AUTO_COMPACT_WINDOW {want}', rc == 0 and got == want, f'{rc} {got} {err}')
+
+
+def test_host_ctx(root):
+    """On the host the docker line passes the caller's -LisContextTokens unchanged and adds
+    none, so the container's wrapper applies its -LisWeb default (131072)."""
+    lis, wrapper, work = make_tree(root)
+    for caller, tail in ((['-LisWeb'], ['-LisWeb']),
+                         (['-LisWeb', '-LisContextTokens', '65536'],
+                          ['-LisWeb', '-LisContextTokens', '65536']),
+                         # pwsh -File hands -X:N over as '-X' and 'N'
+                         (['-LisContextTokens:98304', '-LisWeb'],
+                          ['-LisWeb', '-LisContextTokens', '98304'])):
+        rc, out, err = run_wrapper(['-LisPrintArgs'] + caller, wrapper, work)
+        got = docker_args(out) or []
+        at = got.index('/lis/scripts/claude-local.ps1') + 1 \
+            if '/lis/scripts/claude-local.ps1' in got else len(got)
+        check(f'host ctx: {" ".join(caller)} -> the inner wrapper gets {" ".join(tail)}',
+              rc == 0 and got[at:] == tail, f'{rc} {got[at:]} {err[-300:]}')
+
+
 def run_inner():
     """The in-container half: this file with --inner in the lis-web image."""
     docker = shutil.which('docker')
@@ -1532,6 +1562,7 @@ def main():
             test_refusals()
             test_inner_server()
             test_inner_key(tmp)
+            test_inner_ctx()
             # W-24b (audit C1): the hooks name the root-owned interpreter, never PATH's python.
             rc, _, cfg, _, _, err = print_args(['-LisWeb'])
             hooks = [h['command'] for groups in ((cfg or {}).get('hooks') or {}).values()
@@ -1593,6 +1624,7 @@ def main():
                     test_keep_state(os.path.join(tmp, 'keep-state'), stub_dir)
                     test_host_auto(os.path.join(tmp, 'auto'), stub_dir)
                     test_sweep(os.path.join(tmp, 'sweep'), stub_dir)
+                    test_host_ctx(os.path.join(tmp, 'ctx'))
                 finally:
                     for k, v in saved.items():
                         if v is None:

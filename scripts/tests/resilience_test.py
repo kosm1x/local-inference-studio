@@ -654,6 +654,51 @@ def test_wrapper_web_and_hooks():
           and '--tools' not in argv and '--append-system-prompt' not in argv, f'{rc} {argv}')
 
 
+# -LisContextTokens default (operator 2026-12-07): 131072 with -LisWeb, 114688 without; an
+# explicit value always wins. The caller's arguments -> the value after the wrapper's parse.
+CTX_CASES = [([], 114688), (['-LisWeb'], 131072), (['-LisWeb:true'], 131072),
+             (['-LisWeb:false'], 114688), (['-LisContextTokens', '65536'], 65536),
+             (['-LisWeb', '-LisContextTokens', '65536'], 65536),
+             (['-LisContextTokens:98304', '-LisWeb'], 98304),
+             (['-LisWeb', '-LisContextTokens', '114688'], 114688)]
+
+
+def test_context_tokens():
+    """The value after argument parsing: the wrapper's own statements, from the
+    `$LisContextTokens = 114688` default up to the -LisWeb refusal block, taken by AST and
+    run under pwsh -File (inside the container that value reaches the session; on the host
+    -LisWeb prints only the docker line). Host -LisPrintArgs: the settings env carries it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        part = os.path.join(tmp, 'ctx-parse.ps1')
+        w = WRAPPER.replace("'", "''")
+        p = part.replace("'", "''")
+        rc, out, err = pwsh(
+            f"$s = [Management.Automation.Language.Parser]::ParseFile('{w}', [ref]$null, "
+            "[ref]$null).EndBlock.Statements; $t = @($s | ForEach-Object { $_.Extent.Text }); "
+            "$i0 = [Array]::IndexOf($t, '$LisContextTokens = 114688'); $i1 = -1; "
+            "for ($k = $i0 + 1; $i0 -ge 0 -and $k -lt $t.Count; $k++) { "
+            "if ($t[$k].StartsWith('if ($LisWeb) {')) { $i1 = $k; break } }; "
+            "if ($i1 -lt 0) { 'NOT FOUND'; exit 1 }; "
+            f"[IO.File]::WriteAllText('{p}', (($t[$i0..($i1 - 1)] + "
+            "'\"CTX=$LisContextTokens\"') -join \"`n\")); 'OK'")
+        check('ctx: the parse statements are found by AST (default to the -LisWeb block)',
+              rc == 0 and 'OK' in out, out + err)
+        if rc != 0:
+            return
+        for args, want in CTX_CASES:
+            r = subprocess.run([PWSH, '-NoProfile', '-File', part] + args, capture_output=True,
+                               text=True, timeout=120)
+            got = [x[4:] for x in r.stdout.splitlines() if x.startswith('CTX=')]
+            check(f'ctx: {" ".join(args) or "no arguments"} -> {want}',
+                  r.returncode == 0 and got == [str(want)], f'{r.returncode} {got} {r.stderr}')
+    for args, want in [([], '114688'), (['-LisWeb:false'], '114688'),
+                       (['-LisContextTokens', '65536'], '65536')]:
+        rc, argv, cfg, out, err = print_args(args)
+        got = ((cfg or {}).get('env') or {}).get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+        check(f'ctx: host -LisPrintArgs {" ".join(args) or "(no arguments)"}: settings env '
+              f'CLAUDE_CODE_AUTO_COMPACT_WINDOW {want}', rc == 0 and got == want, f'{rc} {got} {err}')
+
+
 def test_guard_copy():
     """lis-guard.py copied out of the repo (the wrapper's per-run copy, S-B3) and run with
     --hooks-dir <repo>/scripts/hooks decides as the repo file does; without it the copy
@@ -1490,6 +1535,7 @@ def main():
         test_wrapper(port)
         test_wrapper_rules()
         test_wrapper_web_and_hooks()
+        test_context_tokens()
         test_guard_copy()
         test_hook_python()
         test_key_resolvers()

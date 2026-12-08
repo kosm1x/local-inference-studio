@@ -2056,8 +2056,8 @@ and sizes are null; in long-fix they are non-null, except `transcript`, `facts_c
 `inject_log` when that file was not found
 (through series 3 also `before_output_chars_tap` when both nodes had the same version,
 and `before_output_chars` when Git Bash found no node; now that run refuses). Every
-case also carries `context_tokens` (the wrapper's
-default, 131072, when `-ContextTokens` is not given; null when it cannot be read),
+case also carries `context_tokens` (131072, the value run.ps1 passes when
+`-ContextTokens` is not given, not the wrapper's default; null when it cannot be read),
 `fixture_sha256`, `generator_args` (null for fix-one and fix-all), `rep_key` and
 `rep_key_inputs` (Cases), and `model_node_version`, `model_node_path` and
 `model_node_shell` (step 3; null when Git Bash finds no node).

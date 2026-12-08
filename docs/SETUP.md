@@ -1870,8 +1870,9 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   tool's output or a script's content.
 
 All other arguments go straight to `claude` (`-p`, `--max-turns` and so on). The
-wrapper options are `-LisContextTokens N` (default 114688, minimum 1024; set it to the
-server's `-Ctx` when that is smaller), `-LisFull` (refused with web access, above),
+wrapper options are `-LisContextTokens N` (default 114688, 131072 with `-LisWeb`, below;
+minimum 1024; set it to the server's `-Ctx` when that is smaller), `-LisFull`
+(refused with web access, above),
 `-LisNoGuard`, `-LisNoLoopGuard`, `-LisUserScope` (user scope on, below),
 `-LisTask NAME`, `-LisRelaunchMax N` (longrun, below), `-LisStartServer`,
 `-LisKeepState` and `-LisPrintArgs`. `-LisStartServer` (host only, skipped by
@@ -1890,6 +1891,31 @@ write is UNVERIFIED until an interactive run); the policy files stay fresh
 per run (docs/web-access.md). Success:
 Claude Code answers and the server log shows the requests. A
 `[claude-code:unrecognized_model] {"model":"local"}` line is harmless.
+
+Context window (`-LisContextTokens`). Measured 2026-12-07 in local bench debug logs and
+one lis-web transcript (Claude Code's formula is UNVERIFIED: it was not found in the
+binary), Claude Code keeps the 16,384-token output reserve itself: its debug log's
+`effectiveWindow` is the value minus 16,384 (131072 -> 114688, 81920 -> 65536), and
+auto-compaction fires about 13,000 tokens below that. So the 114688 host default (the
+ruling 14 server's 131072 minus that reserve) compacts at about 85.3K (4 of 6
+compactions in one lis-web session fired at 85,324 to 85,391); by the same measurement
+its margin is conservative. Since 2026-12-07 (operator-approved, web sessions only),
+`-LisWeb` without `-LisContextTokens` defaults to 131072: the container's wrapper
+applies it, and the host launcher passes an explicit value through unchanged. The
+expected compaction point is about 101.7K. Measured at that value on the host: the
+ladder's long-fix runs (`bench/results/ladder-long-fix-*`, 131072 passed by
+`run.ps1`) compacted at 99,049 to 110,472 estimated tokens with no server overflow
+error, and a headless host `-p` run of 2026-12-07 with `-LisContextTokens 131072`
+that read 40 files compacted at 101,480 and 107,755, returned every figure asked
+for, and left no context error in the server log (one summary attempt in between
+came back empty and the next one succeeded). UNVERIFIED in a web session itself:
+that the value reaches the container is tested, a web session filling its window
+has not been run. Risk: if
+Claude Code's token estimate runs below the server's count, the server can answer a
+context-overflow error instead of Claude Code compacting; the fallback is
+`-LisContextTokens 114688`. An explicit value always wins. Host sessions keep 114688;
+the ladder passes its own value, 131072 unless `-ContextTokens` (`$ctxTokens` in
+`bench/ladder/run.ps1`).
 
 Task profiles (trust ladder): `-LisTask review|edit|longrun`. You pick the profile when
 you launch; nothing in the session can change it, and every test record states it.

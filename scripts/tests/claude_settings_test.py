@@ -155,6 +155,10 @@ def main():
 
     check(b'\r' not in raw, 'settings file has CR line endings (LF expected)')
     cfg = json.loads(raw.decode('utf-8'))
+    # the host default (the wrapper's per-run copy carries -LisContextTokens: 131072 with
+    # -LisWeb, operator 2026-12-07; this committed value stays the host's)
+    win = (cfg.get('env') or {}).get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
+    check(win == '114688', f'env CLAUDE_CODE_AUTO_COMPACT_WINDOW is {win!r}, not the host default 114688')
     perms = cfg.get('permissions', {})
     allow, ask, deny = (list(perms.get(k, [])) for k in ('allow', 'ask', 'deny'))
     check(len(deny) == len(set(deny)), 'duplicate deny rules')

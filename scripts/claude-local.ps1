@@ -421,7 +421,18 @@
   -LisContextTokens defaults to 114688: the default server ctx of 131072 (ruling 14)
   minus CLAUDE_CODE_MAX_OUTPUT_TOKENS 16384, so a prompt at Claude Code's limit plus a
   full-length reply still fits the server's window (the server runs without context
-  shift, so it does not slide the window). Keep it <= the server's -Ctx minus 16384.
+  shift, so it does not slide the window). Measured 2026-12-07 (local bench debug logs
+  and one lis-web transcript; Claude Code's formula UNVERIFIED), Claude Code keeps that
+  reserve itself: its debug log's effectiveWindow is the value minus 16384 (131072 ->
+  114688, 81920 -> 65536) and auto-compaction fires about 13,000 below that, so this
+  default compacts at about 85.3K and its margin is conservative.
+  With -LisWeb and no -LisContextTokens the default is 131072 (web sessions only): the
+  container's wrapper applies it, and an explicit value reaches the container unchanged.
+  Expected compaction at about 101.7K (measured at 101,480 on a headless host run with
+  the same value; UNVERIFIED in a web session). Risk: if Claude
+  Code's token estimate runs below the server's count, the server can answer a
+  context-overflow error instead of Claude Code compacting; fall back with
+  -LisContextTokens 114688. An explicit value always wins. Keep it <= the server's -Ctx.
   bench/ladder/run.ps1 passes its own value (131072 unless -ContextTokens).
   A switch value (-LisFull:V, -LisNoGuard:V, ...) is true or false only; any other value
   is an error, and a word after a bare switch is a prompt.
@@ -561,6 +572,10 @@ for ($j = 0; $j -lt $args.Count; $j++) {
     if ($n -lt 1024) { throw "-LisContextTokens value $n is below the minimum of 1024." }
     $LisContextTokens = $n
 }
+# -LisWeb without -LisContextTokens (docstring): the server's whole 131072 (web sessions
+# only). Runs on the host launcher too, which does not use the value; inside the container
+# it sets the session's window. An explicit value always wins.
+if ($LisWeb -and -not $seen) { $LisContextTokens = 131072 }
 # -LisWeb (docstring): the wrapper owns the MCP config and the web tool permissions, every
 # guard stays on and the auto-mode classifier never judges a web session (unless
 # -LisWebAuto, below, which goes through the settings pin alone). Checked before

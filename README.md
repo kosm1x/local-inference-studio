@@ -252,7 +252,11 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
   headless host run, UNVERIFIED interactively and in lis-web) and a new user message
   resets the count (verified live only as the hook running on the first prompt of a
   headless host run; a reset between two prompts of one live session is UNVERIFIED;
-  `-LisNoLoopGuard` drops it; docs/SETUP.md step 8)
+  `-LisNoLoopGuard` drops it; docs/SETUP.md step 8). On PostToolUse the same script adds
+  a note when 3 different calls among the session's last 12 counted results return one
+  result and ends the turn when 8 different Bash/PowerShell commands did (other tools
+  get the note only; the 2026-12-07 web loop: about 30 different commands, one 13-line
+  listing; verified on a headless host run, UNVERIFIED interactively and in lis-web)
 - [bench/README.md](bench/README.md) — P3 bench result schema
 
 ## Rules

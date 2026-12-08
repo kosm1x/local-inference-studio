@@ -512,15 +512,17 @@ def check_hook_settings(name, cfg, want, err):
         check(f'hook copies {name}: repeat-guard on PostToolUse, PostToolUseFailure, Stop and '
               'SubagentStop, no matcher', sorted(rg) == [(ev, '') for ev in evs]
               and not nomatch, f'{rg} {nomatch}')
-    if 'loop-guard.py' in want:   # PreToolUse on every tool; UserPromptSubmit resets it
+    if 'loop-guard.py' in want:   # Pre- and PostToolUse on every tool; UserPromptSubmit resets
         lg = sorted(ev for ev, p, _ in hooks if p.endswith('/loop-guard.py'))
-        pre = [g.get('matcher') for g in cfg['hooks'].get('PreToolUse', [])
-               if any('loop-guard.py' in h['command'] for h in g['hooks'])]
+        pre, post = ([g.get('matcher') for g in cfg['hooks'].get(ev, [])
+                      if any('loop-guard.py' in h['command'] for h in g['hooks'])]
+                     for ev in ('PreToolUse', 'PostToolUse'))
         ups = cfg['hooks'].get('UserPromptSubmit', [])
-        check(f'hook copies {name}: loop-guard on PreToolUse (matcher *) and UserPromptSubmit '
-              '(no matcher, nothing else there)', lg == ['PreToolUse', 'UserPromptSubmit']
-              and pre == ['*'] and len(ups) == 1 and 'matcher' not in ups[0]
-              and len(ups[0]['hooks']) == 1, f'{lg} {pre} {ups}')
+        check(f'hook copies {name}: loop-guard on PreToolUse and PostToolUse (matcher *) and '
+              'UserPromptSubmit (no matcher, nothing else there)',
+              lg == ['PostToolUse', 'PreToolUse', 'UserPromptSubmit']
+              and pre == ['*'] and post == ['*'] and len(ups) == 1 and 'matcher' not in ups[0]
+              and len(ups[0]['hooks']) == 1, f'{lg} {pre} {post} {ups}')
     else:
         check(f'hook copies {name}: no UserPromptSubmit hook without loop-guard',
               'UserPromptSubmit' not in cfg['hooks'], f"{list(cfg['hooks'])}")

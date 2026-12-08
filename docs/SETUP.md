@@ -1494,7 +1494,8 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   container sessions, a stop inside a batch of parallel tool calls, and whether a
   subagent shares its parent's session id (and so its count).
   New user message: loop-guard is also registered for UserPromptSubmit (no matcher). On
-  that event it clears the repeat window and the stop count, prints nothing (that
+  that event it clears the repeat window, the stop count and the result window of the
+  output repeat rule below, prints nothing (that
   event's plain stdout is added to the model's context) and exits 0, so a re-read the
   user asks for after changing a file is neither denied nor ends the user's new turn.
   The mutation-repeat, edit-streak, drift and web-burst state is kept: one different call
@@ -1554,6 +1555,81 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   sorting lines can hide a real difference (a changed decimal figure, reordered lines),
   so these are matches after that masking. Leaving `description` out adds 144 denials in
   24 sessions, none with outputs that differ after the same masking.
+  Output repeat: loop-guard is also registered for PostToolUse (matcher `*`). Why: on
+  2026-12-07 the same web session, besides the denied `wc -l`, ran about 30 different
+  shell commands (other `ls`, `grep`, `head` and `sort` pipelines) that each returned
+  the same 13-line listing (562 characters), every 4th call in a cycle whose results
+  were 13, 56, 13 and 562 characters long. No two listings came in a row and only the
+  `tail -1` call of the cycle repeated exactly, so neither the count rule nor a "same
+  result twice in a row" rule fires. The model's own account ("each returning the
+  identical 13-line listing") holds for 1 call in 4. Rule: the hook keeps the last 12
+  counted results of the session, each as a hash and a length (the hash covers the
+  result's whole canonical JSON, `durationMs` left out; stdin is capped at 1 MB; no
+  result text is stored), with the call hash and whether the call was Bash or
+  PowerShell. A result that 3 different calls returned in that window (the same call
+  re-run counts once; a Bash or PowerShell call with only a reworded `description` is
+  the same call) gets a note as `hookSpecificOutput.additionalContext`, next to the
+  result: it is identical to the result of N other different calls; use it, answer,
+  change approach or report what blocks you; for a shell call, how many more different
+  shell commands end the turn. Only Bash and PowerShell calls can stop: when 8
+  different shell commands in the window returned the result, the output also has
+  `"continue": false` and a `stopReason`, which ends the turn, and the window restarts.
+  Any other tool gets the note at most: an audit on 2026-12-07 found that six
+  different Greps returning one file, a common step in exploration, would otherwise
+  end the turn (the replay has only 11 such Greps, too few to rule it out). The stop
+  is at 8, not 6, so that six differently worded commands printing one passing line
+  (a check command reworded after a denial) get notes only. Not counted: Write, Edit,
+  MultiEdit and NotebookEdit results, polls (as for the count rule), a result that is
+  not a JSON object or list, and a result
+  with under 64 characters of text (string values; the keys `type`, `mode`,
+  `filePath`, `returnCodeInterpretation` and `durationMs` left out). Cleared: by a
+  Write, Edit, MultiEdit or NotebookEdit call, by a new user message, and by a Bash or
+  PowerShell result that carries `staleReadFileStateHint` or `bashEditDiff` (the first
+  is seen after `sed -i` in 9 local transcripts; the second is UNVERIFIED). Any other
+  change a command makes is not seen; the same test command re-run after it is one
+  call and never counts twice. Contract, per the hooks reference (read 2026-12-07):
+  PostToolUse runs after a call succeeds, with `tool_input` and `tool_response`;
+  `additionalContext` reaches the model's context; `continue` false stops Claude after
+  the hook; the tool has already run, so the hook cannot undo the call. A failed call
+  fires PostToolUseFailure instead, which loop-guard does not handle. UNVERIFIED: that
+  `tool_response` is the object the transcripts store as the tool result (the replay
+  hashes that object); the note and the stop in an interactive or lis-web session; a
+  stop inside a batch of parallel tool calls (notes and a stop can
+  arrive in one batch); and, as for the count rule, whether a subagent shares its
+  parent's session id (and so its result window) and what a stop raised inside a
+  subagent ends. Verified live once, on a headless host `-p` run of 2026-12-07 told
+  to show one 10-line file with ten different commands, one per turn: the session's
+  transcript holds the note in the request after calls 3 to 7, the 8th call ended the
+  turn, and the result record carried `terminal_reason` `hook_stopped` with exit code
+  0. The stream-json output does not show the notes.
+  Compaction: hooks can see it (PreCompact, PostCompact, SessionStart
+  with source `compact`); loop-guard is not registered there, and in the replay no
+  result came from 3 or more different calls across a compaction (3 did from 2).
+  Figures: `replay2.py`, a local, uncommitted tool, over 656 files and 504 sessions
+  read on 2026-12-07 (30,207 calls reaching the hook; 481 sessions with a result
+  record, 441 of them success), feeds each call that passed PreToolUse and ran without
+  error to PostToolUse with its transcript result object, and each user message as
+  UserPromptSubmit. With these values 2 sessions get notes (the 2026-12-07 web session,
+  and a compaction capture with no result record, 4 notes on Glob calls, no stop) and 1
+  is stopped (the 2026-12-07 session: first note at its replayed call 611, first stop
+  at 634, in a loop of about 120 calls; with the stop at 6 it would be 626); no session
+  that ended in success gets a note or a stop. Every window of 12 or 20 with a floor
+  of 32 characters or more gives no success session a note or a stop (a stop counted
+  over every tool, at 5, 6 or 8); a floor of 16 adds a note in 1 session that did not
+  end in success. A note at 2 different calls would reach 17 sessions, successful ones
+  among them. The
+  floor keeps out short results that different calls returned in successful runs:
+  `not found` (9 characters), `===` separator lines (27), empty Grep results and a Grep
+  count.
+  Limits of the stop: the 2026-12-07 catch depends on the floor. The other three
+  results of that cycle are under 64 characters and so are not counted; in the same
+  replay, window 12 with a floor of 16 or 32 and the stop at 8 stops no session. A
+  loop that puts a counted result between its repeats keeps at most 6 copies in the
+  window and gets notes but no stop. The stop can also end legitimate work: 8
+  different shell commands that each edit through the shell and then print one
+  identical check line of 64 characters or more, or a status check reworded 8 times
+  with no wait word while a fixed message of that length comes back. Neither shape
+  occurs in the replayed sessions; both get 5 notes first.
   State lives in `%TEMP%\lis-loop-guard\<session_id>.json` (atomic write, pruned after 24
   h). A state dir that is a link or junction gives no decision; only state names are
   pruned.

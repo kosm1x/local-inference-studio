@@ -68,7 +68,9 @@ All host lines deny WebFetch, WebSearch, Agent, Workflow and the PowerShell tool
 denied; after 4 denials in a row the next one also ends the turn, verified on a
 headless `-p` run and UNVERIFIED interactively; a new user message resets that count,
 verified live only as the hook running on the first prompt of a headless host run, a
-reset between two prompts of one live session UNVERIFIED) and
+reset between two prompts of one live session UNVERIFIED; after a call that ran, a note
+when 3 different calls return one result and the end of the turn when 8 different
+shell commands did, verified on a headless `-p` run and UNVERIFIED interactively) and
 `scripts/verify-doc.py` after every Markdown write inside the working directory.
 The hook copies live in a read-only per-run folder under the temp root and
 stay there after exit. Your user-scope CLAUDE.md and `rules\` files load in every host

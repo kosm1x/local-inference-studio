@@ -261,8 +261,11 @@
   -LisNoGuard leaves both hooks out (rules only, set A; used by bench/perm/run.ps1).
   A PreToolUse hook on every tool, scripts/hooks/loop-guard.py, denies the 4th identical
   call within the last 12 counted calls and ends the turn at the 5th denial in a row
-  (docs/SETUP.md step 8); the same script on UserPromptSubmit clears that count and the
-  window when the user sends a new message. -LisNoGuard drops it too;
+  (docs/SETUP.md step 8); the same script on PostToolUse adds a note when 3 different
+  calls among the last 12 counted results return one result and ends the turn when 8
+  different Bash/PowerShell commands did; on
+  UserPromptSubmit it clears those counts and windows when the user sends a new
+  message. -LisNoGuard drops it too;
   -LisNoLoopGuard drops it and repeat-guard (benches that measure raw loop behaviour).
   A PostToolUse, a PostToolUseFailure, a Stop and a SubagentStop hook,
   scripts/hooks/repeat-guard.py, block once 3 of the last 6 assistant replies are
@@ -1396,11 +1399,18 @@ try {
                     matcher = '*'
                     hooks   = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$loop`""; timeout = 5 })
                 })
-            # The same script on a new user message clears its repeat window and stop
+            # The same script on a new user message clears its repeat windows and stop
             # count; it prints nothing there (UserPromptSubmit stdout reaches the
             # context).
             $cfg.hooks['UserPromptSubmit'] = @($cfg.hooks['UserPromptSubmit'] | Where-Object { $_ }) + @([ordered]@{
                     hooks = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$loop`""; timeout = 5 })
+                })
+            # And after every tool call that ran: a note when 3 different calls return one
+            # result, the end of the turn when 8 different shell commands did (the output
+            # repeat rule).
+            $cfg.hooks['PostToolUse'] = @($cfg.hooks['PostToolUse'] | Where-Object { $_ }) + @([ordered]@{
+                    matcher = '*'
+                    hooks   = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$loop`""; timeout = 5 })
                 })
             # repeat-guard (ledger W-22): blocks when 3 of the last 6 replies are near-identical,
             # after a tool call (PostToolUse, PostToolUseFailure: inside the turn) or at a stop;

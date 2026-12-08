@@ -2,13 +2,15 @@
 
 Exit 0 = all pass. The optional argument is a hook file to test instead of the default
 (used to prove that file mutants go red; the WINDOW, THRESHOLD, EDIT_STREAK_MAX,
-STOP_AFTER, acquire and mut_path mutants are pinned in-suite below). End-to-end cases run
+STOP_AFTER, OUT_WARN_AT, OUT_STOP_AT, OUT_WINDOW, OUT_MIN_LEN, acquire and mut_path
+mutants are pinned in-suite below). End-to-end cases run
 the hook as Claude Code does (stdin JSON, python -I) with TEMP/TMP/TMPDIR pointed at a
 throwaway directory, so no real session state is touched.
 """
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -374,23 +376,24 @@ def prompt_e2e(fail):
         if dec != [None] * 3 + ['deny'] * 4 or s['deny_run'] != 4:
             fail(f'e2e prompt: A x7 -> 3 pass, 4 denied, deny_run 4: {dec} {s}')
         s.update(last_mut='m', mut_repeat=1, edit_path='a.txt', edit_run=3, web_run=5,
-                 drift_prev={'search': ['x']}, drift_run={'search': 1})
+                 drift_prev={'search': ['x']}, drift_run={'search': 1},
+                 outs=[['0123456789abcdef:600', 'fedcba9876543210']])
         with open(os.path.join(sd, 'u1.json'), 'w', encoding='ascii') as f:
             json.dump(s, f)
         got = hook('u1', 'UserPromptSubmit')
         after = state('u1')
-        if got != (0, '', b'') or after != dict(s, calls=[], denied={}, deny_run=0):
-            fail(f'e2e prompt: no output, exit 0, only calls/denied/deny_run cleared: '
+        if got != (0, '', b'') or after != dict(s, calls=[], denied={}, deny_run=0, outs=[]):
+            fail(f'e2e prompt: no output, exit 0, only calls/denied/deny_run/outs cleared: '
                  f'{got} {after}')
         got = [hook('u1', 'PreToolUse')[1] for _ in range(3)]
         if got != [''] * 3:
             fail(f'e2e prompt: after the new message the re-read passes (no 5th denial, no '
                  f'stop): {got}')
         before = state('u1')
-        got = [hook('u1', ev) for ev in ('PostToolUse', 'Stop', 'SessionStart', 7)]
+        got = [hook('u1', ev) for ev in ('PostToolUseFailure', 'Stop', 'SessionStart', 7)]
         if got != [(0, '', b'')] * 4 or state('u1') != before:
             fail(f'e2e prompt: an unknown event gives no output and no state change: {got}')
-        got = [hook('u2', ev) for ev in ('PostToolUse', 'UserPromptSubmit')]
+        got = [hook('u2', ev) for ev in ('PostToolUseFailure', 'UserPromptSubmit')]
         got.append(hook('../x', 'UserPromptSubmit'))
         if got != [(0, '', b'')] * 3 or sorted(os.listdir(sd)) != ['u1.json', 'u2.json']:
             fail(f'e2e prompt: unknown event writes nothing; bad session id no file: '
@@ -917,6 +920,355 @@ def web_state_case(fail):
                 fail(f'{key} {bad!r} must load as fresh state: {fresh}')
 
 
+# Output repeat (PostToolUse). LIST is a 13-line listing of about 560 characters, as in the
+# 2026-12-07 loop; short() is a result under OUT_MIN_LEN characters of text.
+LIST = '\n'.join(f'-rw-r--r-- 1 node node {1000 + i:5} Dec  7 10:{i:02d} src/file{i:02d}.js'
+                 for i in range(13))
+
+
+def sh(text):
+    return {'stdout': text, 'stderr': '', 'interrupted': False, 'isImage': False}
+
+
+def bash(cmd):
+    return ('Bash', {'command': cmd})
+
+
+def levels(items, s=None):
+    """Feed items through guard() and, for a call that passes, post(). An item is
+    (name, input, result) or the string 'prompt' (a new user message). Returns one entry
+    per call: 'warn', 'stop', None, or 'denied' (PreToolUse denied it: no PostToolUse)."""
+    s, out = s or g.fresh(), []
+    for it in items:
+        if it == 'prompt':
+            s = g.prompt_reset(s)
+            continue
+        name, ti, resp = it
+        d, s = g.guard(s, name, ti)
+        if d:
+            out.append('denied')
+            continue
+        d, s = g.post(s, name, ti, resp)
+        out.append(None if not d else ('stop' if d[2] else 'warn'))
+    return out
+
+
+def same_out(n, resp=None, base='ls -la src'):
+    """n different Bash calls that all return resp (LIST by default)."""
+    return [bash(f'{base} | sort -k{i + 1}') + (resp or sh(LIST),) for i in range(n)]
+
+
+def out_cases(fail):
+    """The output-repeat rule on the pure functions. Used on the real module and on the
+    OUT_* constant mutants."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    want('different shell calls, one result: note from the 3rd, stop at the 8th',
+         levels(same_out(10)), [None, None] + ['warn'] * 5 + ['stop', None, None])
+    want('after a stop the count starts again', levels(same_out(11))[-1], 'warn')
+    # only Bash/PowerShell calls stop (audit 2026-12-07: six different Greps that return one
+    # file are ordinary exploration); every other tool gets the note at most
+    path = 'C:/w/projects/inventory-service/src/inventory/stock_levels_and_reservations.py'
+    one = {'mode': 'files_with_matches', 'filenames': [path], 'numFiles': 1}
+    three = {'mode': 'files_with_matches', 'numFiles': 3,
+             'filenames': ['src/inventory/stock_levels.py', 'src/inventory/api.py',
+                           'tests/test_stock.py']}
+    globbed = {'filenames': ['src/a/module_one.py', 'src/a/module_two.py', 'src/a/__init__.py'],
+               'numFiles': 3, 'truncated': False}
+    lic = '# Copyright 2026 Example Corp. Licensed under the Apache License 2.0.\n' * 3
+    for k in (6, 12):
+        for name, items in (
+                ('Greps returning one absolute path',
+                 [('Grep', {'pattern': f'def f{i}'}, one) for i in range(k)]),
+                ('Greps returning the same three files',
+                 [('Grep', {'pattern': f'p{i}', 'path': 'src'}, three) for i in range(k)]),
+                ('Globs returning one list',
+                 [('Glob', {'pattern': f'src/**/{i}*'}, dict(globbed, durationMs=i))
+                  for i in range(k)]),
+                ('Reads of identical files',
+                 [('Read', {'file_path': f'/w/pkg{i}/LICENSE'},
+                   {'type': 'text', 'file': {'filePath': f'/w/pkg{i}/LICENSE', 'content': lic,
+                                             'numLines': 3, 'startLine': 1, 'totalLines': 3}})
+                  for i in range(k)]),
+                ('web_read of different pages with one long result',
+                 [('mcp__lis-web__web_read', {'url': f'https://example.com/p{i}'},
+                   [{'type': 'text', 'text': lic}]) for i in range(k)])):
+            want(f'{k} different {name}: never a stop', 'stop' in levels(items), False)
+    want('different Greps returning one absolute path: notes from the 3rd (a note only)',
+         levels([('Grep', {'pattern': f'def f{i}'}, one) for i in range(12)]),
+         [None, None] + ['warn'] * 10)
+    mixed = [('Grep', {'pattern': f'g{i}'}, sh(LIST)) for i in range(4)] + same_out(8)
+    want('4 Greps and 7 shell calls with one result: no stop; the 8th shell call stops',
+         levels(mixed[:11]) + levels(mixed)[-1:], [None, None] + ['warn'] * 9 + ['stop'])
+    s = g.fresh()
+    got = []
+    for i in range(8):
+        d, s = g.post(s, 'Bash', {'command': 'npm run build', 'description': f'build {i}'},
+                      sh(LIST))
+        got.append(d)
+    want('same command, reworded description, counts once: 8 runs, no note, no stop', got,
+         [None] * 8)
+    # 2026-12-07 shape: a 4-call cycle with results of about 13, 56, 13 and 560 characters;
+    # the listing comes from a different command every cycle and is never consecutive.
+    cycle = []
+    for i in range(10):
+        cycle += [bash(f'wc -l src/*.js | tail -{i + 1}') + (sh(' 13 total'),),
+                  bash(f'ls src | head -{i + 20} | wc -c') + (sh('x' * 50),),
+                  bash('tail -1 src/notes.txt') + (sh('last line here'),),
+                  bash(f'ls -la src/ | grep -v "^total" | head -{i + 13}') + (sh(LIST),)]
+    got = levels(cycle)
+    want('12-07 shape: the listing calls get notes from the 3rd cycle and a stop at the 8th',
+         got[3::4], [None, None] + ['warn'] * 5 + ['stop', None, None])
+    want('12-07 shape: the short results never count',
+         [x for i, x in enumerate(got) if i % 4 != 3 and x not in (None, 'denied')], [])
+    # window: 2 matching results, then other results; the window holds OUT_WINDOW
+    others = [bash(f'cat f{i}.txt') + (sh(f'{i:03d}' * 30),) for i in range(11)]
+    two = same_out(2)
+    third = same_out(3)[2:]
+    want('2 matching results and 10 others: the 3rd matching call gets a note',
+         levels(two + others[:10] + third)[-1], 'warn')
+    want('2 matching results and 11 others: the first slid out, no note',
+         levels(two + others[:11] + third)[-1], None)
+    # length floor, measured on the text of the result
+    for n, exp in ((63, None), (64, 'warn')):
+        want(f'a {n}-character result from 3 different calls', levels(same_out(3, sh('y' * n)))[-1],
+             exp)
+    want('metadata keys do not count toward the length',
+         levels(same_out(3, {'mode': 'files_with_matches', 'filenames': [], 'numFiles': 0,
+                             'filePath': 'C:/w/' + 'p' * 80, 'durationMs': 7}))[-1], None)
+    # traps
+    for name, resp in (('empty output', sh('')), ('not found', sh('not found')),
+                       ('a count', {'mode': 'count', 'numFiles': 1, 'numMatches': 24,
+                                    'content': '24', 'filenames': []}),
+                       ('an empty Grep', {'mode': 'files_with_matches', 'filenames': [],
+                                          'numFiles': 0}),
+                       ('a separator line', sh('===\n===\n==='))):
+        want(f'trap, short result from 10 different calls ({name}): no note',
+             levels(same_out(10, resp)), [None] * 10)
+    want('trap, the same call re-run is one call, never more (PreToolUse denies the 4th)',
+         levels([bash('npm test') + (sh(LIST),)] * 5), [None, None, None, 'denied', 'denied'])
+    tests = [bash(c) + (sh(LIST),) for c in ('npm test', 'node --test', 'npm test -- --verbose',
+                                             'npx vitest run src', 'node --test src/')]
+    edits = [('Edit', {'file_path': 'src/a.js', 'old_string': f'a{i}', 'new_string': f'b{i}'},
+              {'filePath': 'src/a.js', 'oldString': f'a{i}', 'newString': f'b{i}',
+               'structuredPatch': [], 'userModified': False}) for i in range(4)]
+    want('trap, different test commands with the same failure, an Edit between each: no note',
+         levels([tests[0], edits[0], tests[1], edits[1], tests[2], edits[2], tests[3]]),
+         [None] * 7)
+    want('without the Edits the 3rd different test command gets a note',
+         levels(tests[:3]), [None, None, 'warn'])
+    want('trap, a Write between clears too',
+         levels(tests[:2] + [('Write', {'file_path': 'a', 'content': 'b'}, {'type': 'update'})]
+                + tests[2:4]), [None] * 5)
+    want('a mutation result never counts, even when identical',
+         levels([('Write', {'file_path': f'f{i}', 'content': 'x'}, sh(LIST)) for i in range(6)]),
+         [None] * 6)
+    for key in ('staleReadFileStateHint', 'bashEditDiff'):
+        sed = bash('sed -i s/a/b/ src/a.js') + (dict(sh(''), **{key: 'src/a.js changed'}),)
+        want(f'trap, a Bash result with {key} (sed -i) clears the window',
+             levels(tests[:2] + [sed] + tests[2:4]), [None] * 5)
+    want('a falsy change key does not clear',
+         levels(tests[:2] + [bash('true') + (dict(sh(''), staleReadFileStateHint=''),)]
+                + tests[2:3]), [None, None, None, 'warn'])
+    polls = [bash(f'sleep {i}; cat out.log') + (sh(LIST),) for i in range(1, 8)]
+    want('trap, polls (wait word) with one result: no note', levels(polls), [None] * 7)
+    want('trap, BashOutput and TaskOutput with one result: no note',
+         levels([(t, {'bash_id': f'b{i}'}, sh(LIST)) for i in range(4)
+                 for t in ('BashOutput', 'TaskOutput')]), [None] * 8)
+    want('trap, a new user message clears the window',
+         levels(same_out(2) + ['prompt'] + same_out(4)[2:]), [None] * 4)
+    reads = [('Read', {'file_path': 'src/big.js', 'offset': o, 'limit': 100},
+              {'type': 'text', 'file': {'filePath': 'src/big.js', 'content': f'{o}' * 200,
+                                        'numLines': 100, 'startLine': o, 'totalLines': 900}})
+             for o in range(1, 900, 100)]
+    want('trap, a Read at different offsets: no note', levels(reads), [None] * 9)
+    err = [{'type': 'text', 'text': 'Error: fetch failed (HTTP 403)'}]
+    want('trap, web_read of different pages with one short error: no note',
+         levels([('mcp__lis-web__web_read', {'url': f'https://example.com/p{i}'}, err)
+                 for i in range(8)]), [None] * 8)
+    want('a string result (not an object or list) never counts',
+         levels(same_out(4, 'x' * 500)), [None] * 4)
+    want('durationMs is not part of the result',
+         levels([bash(f'ls {i}') + (dict(sh(LIST), durationMs=i),) for i in range(3)])[-1], 'warn')
+    want('reordered keys are one result',
+         levels([bash(f'ls {i}') + ({'b': LIST, 'a': 'z'} if i % 2 else {'a': 'z', 'b': LIST},)
+                 for i in range(3)])[-1], 'warn')
+    # hash: the whole result plus its length; never the text
+    big = 'q' * (65536 + 500)
+    CHECKS[0] += 1
+    if g.out_hash(sh(big + 'A')) == g.out_hash(sh(big + 'B')):
+        fail('results that differ only after 65,536 characters must give different hashes')
+    CHECKS[0] += 1
+    if g.out_hash(sh(big + 'A')) == g.out_hash(sh(big + 'AB')) or g.out_hash(sh('A')) == g.out_hash(
+            sh('B')):
+        fail('another length, or another short text, must give another hash')
+    s = g.fresh()
+    for name, ti, resp in same_out(2):
+        _, s = g.post(s, name, ti, resp)
+    CHECKS[0] += 1
+    if not (len(s['outs']) == 2 and all(re.fullmatch(r'[0-9a-f]{16}:\d+', o)
+                                        and re.fullmatch(r'[0-9a-f]{16}', c) and k == 'sh'
+                                        for o, c, k in s['outs'])
+            and 'node' not in json.dumps(s)):
+        fail(f'the state keeps hashes and lengths only: {s["outs"]}')
+    busy = dict(g.fresh(), deny_run=2, calls=['a' * 16], edit_run=3, web_run=1)
+    want('post changes only outs', dict(g.post(busy, *same_out(1)[0])[1], outs=None),
+         dict(busy, outs=None))
+    two = dict(g.fresh(), outs=[[g.out_hash(sh(LIST)), 'a' * 16, 'sh'],
+                                [g.out_hash(sh(LIST)), 'b' * 16, 'sh']])
+    want('a mutation result is not counted and changes nothing in post',
+         g.post(two, 'Write', {'file_path': 'x', 'content': 'y'}, sh(LIST)), (None, two))
+    # reasons
+    s, ds = g.fresh(), []
+    for name, ti, resp in same_out(8):
+        d, s = g.post(s, name, ti, resp)
+        ds.append(d)
+    want('decision n and shell n', [d and d[3:5] for d in ds],
+         [None, None] + [(i, i) for i in range(3, 9)])
+    note = ('loop guard: this Bash result is identical to the result of 2 other different '
+            'tool calls among the last 12 results. A different command that reads the same '
+            'thing returns the same output. Use this result: answer from it, change '
+            'approach, or report what blocks you in one paragraph.')
+    want('note wording at 3', ds[2] and ds[2][1:3],
+         (note + ' The turn ends if 5 more different shell commands return it.', None))
+    want('note wording at 7 ends with one more command',
+         ds[6] and ds[6][1].endswith(' The turn ends if 1 more different shell command '
+                                     'returns it.'), True)
+    want('stop wording',
+         ds[7] and ds[7][1:3],
+         ('loop guard: ended the turn. 8 different shell commands returned the identical '
+          'result (the last one Bash) and the model kept making them. Send a new message to '
+          'continue.',) * 2)
+    want('a stop clears the result window', s['outs'], [])
+    s, ds = g.fresh(), []
+    for i in range(3):
+        d, s = g.post(s, 'Grep', {'pattern': f'g{i}'}, sh(LIST))
+    want('a note on a non-shell tool names no stop',
+         d and d[1:], (note.replace('this Bash', 'this Grep'), None, 3, 0))
+    uni = g.post(dict(g.fresh(), outs=[[g.out_hash(sh(LIST)), 'a' * 16, ''],
+                                       [g.out_hash(sh(LIST)), 'b' * 16, '']]),
+                 'Gr\xe9p', {'q': 1}, sh(LIST))[0]
+    CHECKS[0] += 1
+    if not (uni and uni[1].isascii() and 'Gr\\xe9p' in uni[1]):
+        fail(f'a note with a non-ASCII tool name must be ASCII: {uni!r}')
+
+
+def out_state_case(fail):
+    """outs: an old state file without it loads with the other windows; a bad value
+    restarts only that window."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    h = g.call_hash(*A)
+    old = dict(g.fresh(), calls=[h] * 3, denied={h: 1}, deny_run=2)
+    del old['outs']
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'old.json')
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(old, f)
+        s = g.load(p)
+        want('a state file without outs loads with its windows', (s['calls'], s['deny_run'],
+                                                                   s['outs']), ([h] * 3, 2, []))
+        for bad in ('x', None, 5, [['a']], [['a', 5]], [[1, 2]], ['ab'], {'a': 'b'},
+                    [['a', 'b', 'c', 'd']], [['a', 'b', 5]]):
+            with open(p, 'w', encoding='ascii') as f:
+                json.dump(dict(old, outs=bad), f)
+            try:
+                s = g.load(p)
+                got = (s['calls'], s['deny_run'], s['outs'])
+            except Exception as e:
+                got = repr(e)
+            want(f'outs {bad!r} restarts that window only', got, ([h] * 3, 2, []))
+        long = [[f'{i:016x}:100', f'{i:016x}', 'sh'] for i in range(30)]
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(dict(old, outs=long), f)
+        want('a long outs is cut to the window', g.load(p)['outs'], long[-g.OUT_WINDOW:])
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(dict(old, outs=[['a' * 16 + ':9', 'b' * 16]]), f)
+        want('a two-field entry (the first build) loads as a non-shell call',
+             g.load(p)['outs'], [['a' * 16 + ':9', 'b' * 16, '']])
+
+
+def out_e2e(fail):
+    """PostToolUse as Claude Code runs it: the note is additionalContext; the stop adds
+    continue false and a stopReason; the state file holds no result text; a PostToolUse
+    without tool_response, or any other event, gives nothing and changes nothing."""
+    with tempfile.TemporaryDirectory() as t:
+        env = dict(os.environ, TEMP=t, TMP=t, TMPDIR=t)
+        sd = os.path.join(t, 'lis-loop-guard')
+
+        def hook(sid, ev, item, resp=None, raw=None):
+            p = {'session_id': sid, 'cwd': t, 'hook_event_name': ev, 'tool_name': item[0],
+                 'tool_input': item[1]}
+            if ev == 'PostToolUse' and resp is not None:
+                p['tool_response'] = resp
+            r = subprocess.run([sys.executable, '-I', HOOK],
+                               input=raw if raw is not None else json.dumps(p).encode(),
+                               capture_output=True, env=env, timeout=20)
+            return r.returncode, r.stdout.decode('ascii', 'replace').strip(), r.stderr
+
+        def state(sid):
+            try:
+                with open(os.path.join(sd, sid + '.json'), encoding='ascii') as f:
+                    return f.read()
+            except OSError:
+                return None
+
+        CHECKS[0] += 8
+        outs = []
+        for name, ti, resp in same_out(8):
+            hook('o1', 'PreToolUse', (name, ti))
+            outs.append(hook('o1', 'PostToolUse', (name, ti), resp))
+        if [o[0] for o in outs] != [0] * 8 or [o[1] for o in outs[:2]] != ['', '']:
+            fail(f'e2e out: the first 2 results give no output, all exit 0: {outs[:2]}')
+        note = json.loads(outs[2][1]) if outs[2][1] else {}
+        if not (set(note) == {'hookSpecificOutput'} and set(note['hookSpecificOutput']) == {
+                'hookEventName', 'additionalContext'}
+                and note['hookSpecificOutput']['hookEventName'] == 'PostToolUse'
+                and 'result of 2 other different tool calls' in note['hookSpecificOutput'][
+                    'additionalContext']):
+            fail(f'e2e out: the note is additionalContext only: {outs[2][1]!r}')
+        stop = json.loads(outs[7][1]) if outs[7][1] else {}
+        if not (stop.get('continue') is False and isinstance(stop.get('stopReason'), str)
+                and stop['stopReason'].isascii()
+                and '8 different shell commands' in stop['stopReason']
+                and stop.get('hookSpecificOutput', {}).get('hookEventName') == 'PostToolUse'
+                and 'decision' not in stop):
+            fail(f'e2e out: the stop output: {outs[7][1]!r}')
+        text = state('o1') or ''
+        if not text or 'node' in text or 'src/file' in text:
+            fail(f'e2e out: the state file must hold hashes only: {text[:200]!r}')
+        before = state('o1')
+        item = bash('ls -la src | sort -k99')
+        got = [hook('o1', 'PostToolUse', item), hook('o1', 'PostToolUseFailure', item, sh(LIST))]
+        got.append(hook('o5', 'PostToolUse', item))
+        if got != [(0, '', b'')] * 3 or state('o1') != before or state('o5') is not None:
+            fail(f'e2e out: PostToolUse without tool_response, and PostToolUseFailure, give '
+                 f'nothing and change nothing: {got}')
+        for name, ti, resp in same_out(2, base='cat x'):
+            hook('o2', 'PostToolUse', (name, ti), resp)
+        hook('o2', 'UserPromptSubmit', A)
+        got = hook('o2', 'PostToolUse', same_out(3, base='cat x')[2][:2], sh(LIST))
+        if got != (0, '', b'') or len(json.loads(state('o2'))['outs']) != 1:
+            fail(f'e2e out: a new user message clears the result window: {got} {state("o2")}')
+        big = sh('z' * (g.MAX_INPUT + 10))
+        got = hook('o3', 'PostToolUse', bash('cat big'), big)
+        if got[:2] != (0, '') or state('o3') is not None:
+            fail(f'e2e out: a result over MAX_INPUT gives nothing and keeps no state: {got[:2]}')
+        for resp in ('plain text', 5, [], {'stdout': ['a', {'b': None}]}):
+            got = hook('o4', 'PostToolUse', bash('x'), resp)
+            if got != (0, '', b''):
+                fail(f'e2e out: odd tool_response {resp!r} gives nothing: {got}')
+                break
+        if any(name.endswith(('.lock', '.tmp', '.stale')) for name in os.listdir(sd)):
+            fail('e2e out: left a lock, tmp or stale file behind')
+
+
 def main():
     fails = []
     core(fails.append)
@@ -932,7 +1284,24 @@ def main():
     stop_state_case(fails.append)
     stop_e2e(fails.append)
     prompt_e2e(fails.append)
-    n = CHECKS[0] + 10  # rule, lock and e2e checks, plus the 10 mutation pins below
+    out_cases(fails.append)
+    out_state_case(fails.append)
+    out_e2e(fails.append)
+    n = CHECKS[0] + 18  # rule, lock and e2e checks, plus the 18 mutation pins below
+    # mutation pins: the output-repeat cases must go red when its constants are mutated
+    for const, val in (('OUT_WARN_AT', 2), ('OUT_WARN_AT', 4), ('OUT_STOP_AT', 7),
+                       ('OUT_STOP_AT', 9), ('OUT_WINDOW', 11), ('OUT_WINDOW', 13),
+                       ('OUT_MIN_LEN', 63), ('OUT_MIN_LEN', 65)):
+        old = getattr(g, const)
+        setattr(g, const, val)
+        red = []
+        try:
+            out_cases(red.append)
+        except Exception as e:
+            red.append(repr(e))
+        setattr(g, const, old)
+        if not red:
+            fails.append(f'mutation pin: {const} {old}->{val} stayed green')
     # mutation pins: the stop cases must go red when STOP_AFTER is mutated
     for val in (3, 5):
         old = g.STOP_AFTER

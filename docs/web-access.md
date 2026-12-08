@@ -791,6 +791,12 @@ will reliably decline them. A web session keeps:
   container session. The hook running on UserPromptSubmit is verified live only on the
   first prompt of a headless host run; a reset between two prompts of one live session,
   lis-web included, is UNVERIFIED (docs/SETUP.md step 8).
+  loop-guard on PostToolUse adds a note when 3 different calls among the last 12
+  counted results return one result, and ends the turn when 8 different Bash or
+  PowerShell commands did; other tools get the note only (the 2026-12-07 web session
+  ran about 30 different commands that each returned one 13-line listing). Verified
+  live on a headless host run only; it is UNVERIFIED in lis-web, as are a stop inside
+  a parallel batch and inside a subagent (docs/SETUP.md step 8).
   A PostToolUse and PostToolUseFailure hook, `repeat-guard.py` (also on Stop and
   SubagentStop), blocks once 3 of the last 6 assistant replies are near-identical
   (W-22: the same analysis paragraph repeated 12 to 14 times in two loops on 2026-11-10

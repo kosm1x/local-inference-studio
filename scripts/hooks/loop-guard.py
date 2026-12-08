@@ -1,4 +1,5 @@
-"""loop-guard: PreToolUse hook (matcher *) that denies an identical tool call repeated in a loop.
+"""loop-guard: PreToolUse hook (matcher *) that denies an identical tool call repeated in a loop;
+the same script on PostToolUse notes, then stops, different calls that return one result.
 
 Rule, per session: keep the last WINDOW counted calls as hashes of (tool_name, canonical
 JSON of tool_input; for Bash and PowerShell without the description field, so a reworded
@@ -30,10 +31,33 @@ passes, or a stop, starts the count again. Verified live 2026-12-07 on one headl
 host run of Claude Code 2.1.339: the turn ended at the 5th denial in a row, the result
 record carried terminal_reason hook_stopped and claude exited 0. UNVERIFIED for
 interactive and lis-web sessions and for parallel tool calls.
-A UserPromptSubmit event (a new user message) clears the repeat window and the stop
-count, prints nothing and exits 0: a re-read the user asks for after changing a file is
-not a loop. The mutation, edit-streak, drift and web-burst state is kept. Any other
-hook_event_name gives no decision and no state change; a missing one reads as PreToolUse.
+Output repeat (PostToolUse, 2026-12-07: about 30 different commands, each returning the
+same 13-line listing, every 4th call, never twice in a row): keep the last OUT_WINDOW
+counted results as (hash, call hash, shell or not). A result that OUT_WARN_AT or more
+different calls returned in that window (this one included; the same call re-run counts
+once) gets a note as additionalContext: use this result. When this call and
+OUT_STOP_AT - 1 other different calls in the window are Bash/PowerShell calls with that
+result, the output also has "continue": false and a stopReason, which ends the turn (the
+call already ran; a hook cannot undo it), and the window restarts. Any other tool (Grep,
+Glob, Read, web tools) gets the note at most, never a stop. The note and the stop were
+seen live on one headless host -p run (2026-12-07); UNVERIFIED interactively and in
+lis-web, as are a stop inside a batch of
+parallel calls (notes and a stop can arrive together) and inside a subagent. Not
+counted: Write/Edit/MultiEdit/
+NotebookEdit results, polls (as above), a result that is not an object or list, and a
+result with under OUT_MIN_LEN characters of text (string values; OUT_META keys left
+out). A mutation call (at PreToolUse) and a Bash/PowerShell result that names a changed
+file (OUT_CHANGE_KEYS, as after sed -i) clear the window; any other change made by a
+command is not seen. The hash covers the result's whole canonical JSON (durationMs
+left out) plus its length; no result text is stored.
+The tool_response shape is taken from the transcripts' tool result objects: UNVERIFIED
+that PostToolUse receives the same object. A failed call fires PostToolUseFailure,
+which this guard does not handle. A PostToolUse without tool_response gives nothing.
+A UserPromptSubmit event (a new user message) clears the repeat window, the result
+window and the stop count, prints nothing and exits 0: a re-read the user asks for
+after changing a file is not a loop. The mutation, edit-streak, drift and web-burst
+state is kept. Any other hook_event_name gives no decision and no state change; a
+missing one reads as PreToolUse.
 
 State: <tempdir>/lis-loop-guard/<session_id lowercased>.json, written atomically under a
 lock file; a lock older than LOCK_STALE_S is broken. State files older than 24 h are
@@ -90,6 +114,20 @@ EDIT_STREAK_MAX = 10
 # again later, was at most 3 long (a 73-run of no-op Edits the live guard never saw
 # aside). 3 and 4 stop the same 33 sessions there; 4 keeps one call of margin.
 STOP_AFTER = 4
+# Output repeat (PostToolUse): the same result from different calls. Measured 2026-12-07
+# by a replay over the local bench/results and lis-web transcripts (504 sessions, 30,207
+# calls; method in docs/SETUP.md step 8): with these values 2 sessions get a note, 1 is
+# stopped (the 12-07 loop, at 6 or 8) and no session that ended in success gets either.
+# A note at 2 would reach 17 sessions, successful ones among them. Only shell calls stop:
+# different Greps, Globs or Reads with one result are ordinary exploration.
+OUT_WINDOW = 12        # counted results kept per session
+OUT_MIN_LEN = 64       # results with less text (empty, "not found", a count) never count
+OUT_WARN_AT = 3        # different calls with one result: a note to the model
+OUT_STOP_AT = 8        # different Bash/PowerShell calls with one result: the turn ends
+# result keys that are not text the tool returned (left out of the length)
+OUT_META = {'type', 'mode', 'filePath', 'returnCodeInterpretation', 'durationMs'}
+# keys of a Bash result that report a file the command changed (UNVERIFIED shape)
+OUT_CHANGE_KEYS = ('staleReadFileStateHint', 'bashEditDiff')
 # file_path in the raw text of an input that failed to parse (__unparsedToolInput)
 RAW_PATH_RE = re.compile(r'"(?:file|notebook)_path"\s*:\s*"((?:[^"\\]|\\.)+)"')
 
@@ -125,7 +163,7 @@ def call_hash(tool_name, tool_input):
 def fresh():
     return {'calls': [], 'denied': {}, 'last_mut': None, 'mut_repeat': 0,
             'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0,
-            'edit_path': None, 'edit_run': 0, 'deny_run': 0}
+            'edit_path': None, 'edit_run': 0, 'deny_run': 0, 'outs': []}
 
 
 def load(path):
@@ -162,7 +200,13 @@ def load(path):
         return fresh()
     if not count(s['deny_run']):
         s['deny_run'] = 0  # a bad stop count restarts that count only, not the window
+    o = s.setdefault('outs', [])
+    if not (isinstance(o, list) and all(isinstance(x, list) and len(x) in (2, 3)
+                                        and all(isinstance(y, str) for y in x) for x in o)):
+        o = []  # a bad result window restarts that window only
+    s['outs'] = [(x + [''])[:3] for x in o]  # [hash, call hash, 'sh' for a shell call]
     s['calls'] = s['calls'][-WINDOW:]
+    s['outs'] = s['outs'][-OUT_WINDOW:]
     return s
 
 
@@ -281,7 +325,7 @@ def step(state, tool_name, tool_input):
             key = posixpath.normpath(p.replace('\\', '/')).lower()
             run = run + 1 if key == state['edit_path'] else 1
         new = dict(state, calls=calls, denied=denied, last_mut=h, mut_repeat=rep, web_run=0,
-                   edit_path=key, edit_run=run)
+                   edit_path=key, edit_run=run, outs=[])
         if rep >= 2:
             return ('deny', mut_reason(tool_name, tool_input, rep)), new
         if p and run > EDIT_STREAK_MAX:
@@ -331,6 +375,85 @@ def guard(state, tool_name, tool_input):
     if run > STOP_AFTER:
         return (d[0], d[1], stop_reason(tool_name, run)), dict(new, deny_run=0)
     return (d[0], d[1], None), dict(new, deny_run=run)
+
+
+def out_len(x):
+    """Characters of text in a tool result: every string value, OUT_META keys left out."""
+    if isinstance(x, str):
+        return len(x)
+    if isinstance(x, dict):
+        return sum(out_len(v) for k, v in x.items() if k not in OUT_META)
+    if isinstance(x, list):
+        return sum(out_len(v) for v in x)
+    return 0
+
+
+def out_hash(resp):
+    """Hash of the result's whole canonical JSON (durationMs left out; stdin is capped at
+    MAX_INPUT), plus that JSON's length. Never the text itself."""
+    if isinstance(resp, dict):
+        resp = {k: v for k, v in resp.items() if k != 'durationMs'}
+    canon = json.dumps(resp, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    h = hashlib.sha256(canon.encode('ascii')).hexdigest()[:16]
+    return h + ':' + str(len(canon))
+
+
+def out_reason(tool_name, n, ns):
+    """The note; ns > 0 (a Bash or PowerShell call) adds how many more such calls end the
+    turn."""
+    name = tool_name.encode('ascii', 'backslashreplace').decode('ascii')
+    r = (f'loop guard: this {name} result is identical to the result of {n - 1} other '
+         f'different tool calls among the last {OUT_WINDOW} results. A different command '
+         'that reads the same thing returns the same output. Use this result: answer '
+         'from it, change approach, or report what blocks you in one paragraph.')
+    if ns:
+        left = OUT_STOP_AT - ns
+        r += (f' The turn ends if {left} more different shell command'
+              f'{"s return" if left > 1 else " returns"} it.')
+    return r
+
+
+def out_stop_reason(tool_name, n):
+    name = tool_name.encode('ascii', 'backslashreplace').decode('ascii')
+    return (f'loop guard: ended the turn. {n} different shell commands returned the '
+            f'identical result (the last one {name}) and the model kept making them. Send '
+            'a new message to continue.')
+
+
+def post(state, tool_name, tool_input, resp):
+    """PostToolUse: the output-repeat rule. Returns (decision or None, new state), decision
+    = ('context', reason, stopReason or None, n, ns), n = different calls that returned
+    this result among the last OUT_WINDOW counted results (this one included), ns = the
+    Bash/PowerShell calls among them (0 when this call is not one: only a shell call can
+    stop). Not counted: a mutation, a poll, a result that is not an object or list, or
+    one with under OUT_MIN_LEN characters of text. A Bash or PowerShell result that
+    reports a changed file clears the window."""
+    if tool_name in MUTATION_TOOLS or not isinstance(resp, (dict, list)):
+        return None, state
+    if isinstance(resp, dict) and any(resp.get(k) for k in OUT_CHANGE_KEYS):
+        return None, dict(state, outs=[])
+    cmd = tool_input.get('command')
+    if tool_name in POLL_TOOLS or (tool_name in SHELL_TOOLS and isinstance(cmd, str)
+                                   and WAIT_RE.search(cmd)):
+        return None, state
+    if out_len(resp) < OUT_MIN_LEN:
+        return None, state
+    oh, ch = out_hash(resp), call_hash(tool_name, tool_input)
+    kind = 'sh' if tool_name in SHELL_TOOLS else ''
+    n = len({c for o, c, _ in state['outs'] if o == oh} | {ch})
+    ns = len({c for o, c, k in state['outs'] if o == oh and k} | {ch}) if kind else 0
+    outs = (state['outs'] + [[oh, ch, kind]])[-OUT_WINDOW:]
+    if ns >= OUT_STOP_AT:
+        stop = out_stop_reason(tool_name, ns)
+        return ('context', stop, stop, n, ns), dict(state, outs=[])
+    if n >= OUT_WARN_AT:
+        return ('context', out_reason(tool_name, n, ns), None, n, ns), dict(state, outs=outs)
+    return None, dict(state, outs=outs)
+
+
+def prompt_reset(state):
+    """UserPromptSubmit: the repeat window, the stop count and the result window restart."""
+    return dict(state, calls=[], denied={}, deny_run=0, outs=[])
 
 
 def prune(d, now):
@@ -388,12 +511,14 @@ def run(raw):
     if not isinstance(data, dict):
         return None
     ev = data.get('hook_event_name')
-    prompt = ev == 'UserPromptSubmit'
-    if not (prompt or ev in (None, 'PreToolUse')):
+    prompt, after = ev == 'UserPromptSubmit', ev == 'PostToolUse'
+    if not (prompt or after or ev in (None, 'PreToolUse')):
         return None  # an event this guard does not handle: no decision, no state change
     sid, tool, ti = data.get('session_id'), data.get('tool_name'), data.get('tool_input')
     if not (isinstance(sid, str) and SESSION_RE.fullmatch(sid)
             and (prompt or (isinstance(tool, str) and tool and isinstance(ti, dict)))):
+        return None
+    if after and 'tool_response' not in data:
         return None
     d = state_dir()
     os.makedirs(d, exist_ok=True)
@@ -407,10 +532,13 @@ def run(raw):
         sys.stderr.write('loop-guard: state busy; no decision\n')
         return None
     try:
-        if prompt:  # a new user message: the repeat window and the stop count start again
-            save(path, dict(load(path), calls=[], denied={}, deny_run=0))
+        if prompt:  # a new user message: the repeat windows and the stop count start again
+            save(path, prompt_reset(load(path)))
             return None
-        decision, new = guard(load(path), tool, ti)
+        if after:
+            decision, new = post(load(path), tool, ti, data['tool_response'])
+        else:
+            decision, new = guard(load(path), tool, ti)
         save(path, new)
     finally:
         try:
@@ -425,7 +553,13 @@ def main():
         decision = run(sys.stdin.buffer.read(MAX_INPUT + 1))
     except Exception:  # never block a session on a guard bug: no decision
         return 0
-    if decision:
+    if decision and decision[0] == 'context':  # PostToolUse: a note next to the result
+        out = {'hookSpecificOutput': {'hookEventName': 'PostToolUse',
+                                      'additionalContext': decision[1]}}
+        if decision[2]:  # end the turn; the call already ran
+            out = dict({'continue': False, 'stopReason': decision[2]}, **out)
+        print(json.dumps(out))
+    elif decision:
         out = {'hookSpecificOutput': {'hookEventName': 'PreToolUse',
                                       'permissionDecision': decision[0],
                                       'permissionDecisionReason': decision[1]}}

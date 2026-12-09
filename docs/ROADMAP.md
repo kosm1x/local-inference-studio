@@ -2126,6 +2126,76 @@ its log held no line after that start. Started by operator request at 10:44: the
 is running and the log has a new start line. A restart of the new default by the
 watchdog has not been exercised (UNVERIFIED).
 
+MTP trial on Qwen4 (2026-12-08, operator go; b13001, ctx 131072, KV q4_0, both files;
+`--spec-type draft-mtp --spec-draft-n-max 1` through `serve.ps1 -ExtraArgLine`; depth 1
+only, since depth 2 and up has an open upstream crash report, not tried here). Not
+adopted: the gain holds only at shallow context. `bench/run.ps1`, one run per arm
+(result files `20261208-18*-mtp-trial-*.json`, gitignored):
+
+| Arm | decode tok/s | 20K prefill tok/s | tools | VRAM peak MB | draft accepted |
+|---|---|---|---|---|---|
+| AtomicChat, no MTP | 115.3 | 4,769 | 20/20 | 15,391 | - |
+| AtomicChat, MTP 1 | 137.3 | 3,460 | 20/20 | 15,728 | 719/845 |
+| stock, no MTP | 116.4 | 4,910 | 20/20 | 15,070 | - |
+| stock, MTP 1 | 136.5 | 3,985 | 20/20 | 15,784 | 732/849 |
+
+Generation speed at depth (one prompt holding a slice of this file, three 500-token
+generations, median tok/s; session output only, no result file kept):
+
+| Prompt tokens | AtomicChat no MTP | AtomicChat MTP 1 | stock no MTP | stock MTP 1 |
+|---|---|---|---|---|
+| 15,355 | 108.1 | 131.3 | - | - |
+| 31,523 | 98.2 | 112.1 | - | - |
+| 63,336 | 83.2 | 87.0 | - | - |
+| 104,519 | 69.9 | 65.4 | 68.6 | 47.6 |
+
+No arm logged an error. Why the gain fades with depth is not established (UNVERIFIED
+guess: the draft pass pays the same dense-attention cost over the q4_0 cache). No
+Claude Code task was run with MTP on. Re-test on a newer build before deciding again.
+The default line was restored through the scheduled task at 19:02 local.
+
+Read guard and compact brief (BUILT 2026-12-08, operator go; audited four times, the
+first two FAIL). Source figures, from the 2026-12-07/08 web sessions: Read results were
+43 to 63 % of the tokens added to context; one session made 376 Reads, 302 of them on
+one 1,000-line plan file and 234 of those for 20 lines or fewer; 10 compactions took
+1,486 s, 34 % of generation time, with summaries of 5.8K to 16.4K tokens.
+`scripts/hooks/read-guard.py` denies a Read whose lines were all returned by earlier
+Reads since the last compaction or session start while the file is unchanged, and,
+after more than 12 Reads of one file, a Read of 50 lines or fewer.
+`scripts/hooks/compact-brief.py` asks the summary for at most 1,200 words in five fixed
+sections (docs/SETUP.md step 8 for both).
+
+- Design ruling (operator, 2026-12-08): no retry. The first two designs told the model
+  that an identical retry would pass; loop-guard, which runs beside it and counts
+  denied calls, could deny that retry (audits 1 and 2, the second after a search of
+  about 5.2 million call sequences). The denial now promises nothing: it points to Grep
+  and, when the file still has unread lines, to a Read of more than 50 lines that
+  includes them. loop-guard is unchanged.
+- Replay of the saved transcripts through the guard (492 sessions with Reads, 9,914
+  Read calls; a later Edit or Write of a path counted as a change): 409 repeat denials
+  and 41 small-slice denials in 27 sessions, 232 of the 450 in the one plan session;
+  533,019 characters of Read output avoided, 1.9 % of the total. 21 repeat denials came
+  more than 100K characters of tool output after the covering Read, the cases where
+  the text may have left the context.
+- Audit 3 ran both real hooks against a model of what each agent holds (about 40,000
+  sequences, about 257,000 denials): no false statement in a denial; the advice failed
+  3 times, each because a subagent had made the identical Read 3 times. Agent is denied
+  in every local profile, so that case does not arise here.
+- Live, 2026-12-08, Claude Code 2.1.318, AtomicChat default: on the host the guard
+  recorded a whole-file Read (PostToolUse carries the result's line range), denied two
+  repeats sent in one batch, was empty after a manual `/compact` and then allowed the
+  same Read; both PreCompact hooks ran. In lis-web the guard recorded and denied the
+  same way (compaction not exercised there). Two Reads of one file in a single batch
+  both run, since nothing is recorded yet when both are judged.
+- Summary length, same task then `/compact` at about 51K tokens, two runs per arm: with
+  the brief 820 and 681 words in 21 s and 29 s; without it 1,273 and 1,318 words in
+  57 s and 45 s. Automatic compactions near 100K are not measured.
+- Known limits: when the model ignores the advice and cycles through five or more
+  different covered ranges, every call is denied but nothing ends the turn (one
+  repeated call ends it through loop-guard); a rewind removes Read text without a hook
+  event, so the guard still counts it as read (Grep still works); a Read of more than
+  50 very long lines that exceeds the Read size cap is UNVERIFIED.
+
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must
 be rerun under the same harness for a fair comparison; a harness change is code and

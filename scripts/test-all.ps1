@@ -35,6 +35,8 @@ $all = @(
     'scripts/hooks/tests/loop-guard_test.py'
     'scripts/hooks/tests/repeat-guard_test.py'
     'scripts/hooks/tests/facts-inject_test.py'
+    'scripts/hooks/tests/read-guard_test.py'
+    'scripts/hooks/tests/compact-brief_test.py'
     'bench/ladder/tests/grade_test.py'
     'bench/ladder/tests/gen_longfix_test.py'
     'bench/ladder/tests/longrun_test.py'

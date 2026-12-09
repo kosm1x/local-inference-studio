@@ -271,8 +271,18 @@
   scripts/hooks/repeat-guard.py, block once 3 of the last 6 assistant replies are
   near-identical (ledger W-22, docs/SETUP.md step 8);
   -LisNoGuard and -LisNoLoopGuard drop it too (it has no switch of its own).
+  scripts/hooks/read-guard.py, PreToolUse and PostToolUse (matcher Read), PreCompact and
+  SessionStart (no matcher): denies a Read of lines already read since the last
+  compaction from an unchanged file, every time, and a Read of 50 lines or fewer of a
+  file read more than 12 times; a compaction or any session start (startup, resume,
+  clear, compact) starts a new stretch.
+  scripts/hooks/compact-brief.py, PreCompact: its stdout asks the compaction summary for
+  at most 1,200 words in five fixed sections.
+  -LisNoReadGuard and -LisNoCompactBrief drop one each; -LisNoGuard and -LisNoLoopGuard
+  drop both (the loop and compaction benches measure raw behaviour).
   Hook copies (ledger S-B3): every hook script the run registers (lis-guard.py,
-  loop-guard.py, repeat-guard.py, verify-doc.py, facts-inject.py) runs from a copy in
+  loop-guard.py, repeat-guard.py, read-guard.py, compact-brief.py, verify-doc.py,
+  facts-inject.py) runs from a copy in
   <temp root>\lis-hooks-<stamp>-<pid>\, made at launch, byte-identical, marked read-only and
   kept after exit (path in the banner), so an edit of the repo files mid-session changes
   no hook. lis-guard.py gets --hooks-dir <repo>/scripts/hooks so its exemptions and
@@ -416,7 +426,7 @@
   prefix matches (-m for -MaxContextTokens), and [CmdletBinding()] would drop $args
   and let common parameters (-Verbose, -Debug, -ProgressAction, ...) capture claude's
   -v/-d/-p. The script options, -LisContextTokens N, -LisFull, -LisNoGuard,
-  -LisNoLoopGuard, -LisStrictSlot, -LisUserScope, -LisWeb, -LisWebAuto, -LisTerminal, -LisNoMouse, -LisTask NAME,
+  -LisNoLoopGuard, -LisNoReadGuard, -LisNoCompactBrief, -LisStrictSlot, -LisUserScope, -LisWeb, -LisWebAuto, -LisTerminal, -LisNoMouse, -LisTask NAME,
   -LisRelaunchMax N, -LisStartServer, -LisKeepState and -LisPrintArgs, are taken out of $args here.
   -LisContextTokens defaults to 114688: the default server ctx of 131072 (ruling 14)
   minus CLAUDE_CODE_MAX_OUTPUT_TOKENS 16384, so a prompt at Claude Code's limit plus a
@@ -469,12 +479,15 @@ $tempRoot = if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }
 # -LisContextTokens N, -LisContextTokens:N (any case). In-process, PowerShell hands
 # -LisContextTokens:N over as '-LisContextTokens:' followed by N, so an empty inline
 # value takes the next token. The switches -LisFull, -LisNoGuard, -LisNoLoopGuard,
+# -LisNoReadGuard, -LisNoCompactBrief,
 # -LisStrictSlot, -LisUserScope, -LisWeb, -LisWebAuto, -LisTerminal, -LisNoMouse, -LisStartServer, -LisKeepState and -LisPrintArgs take :true|false the same way (in-process -LisFull:$false arrives as
 # '-LisFull:' followed by a [bool]). All checks run before any env change.
 $LisContextTokens = 114688
 $LisFull = $false
 $LisNoGuard = $false
 $LisNoLoopGuard = $false
+$LisNoReadGuard = $false
+$LisNoCompactBrief = $false
 $LisStrictSlot = $false
 $LisUserScope = $false
 $LisWeb = $false
@@ -492,7 +505,7 @@ $seenSwitch = @{}
 # The $args positions of -LisWeb, -LisTerminal, -LisNoMouse, -LisStartServer, -LisKeepState and -LisPrintArgs (values
 # included): the host launcher passes every other token to the container's wrapper (docstring).
 $launcherOnly = [Collections.Generic.HashSet[int]]::new()
-$switchRe = '(?s)^-(LisFull|LisNoGuard|LisNoLoopGuard|LisStrictSlot|LisUserScope|LisWeb|LisWebAuto|LisTerminal|LisNoMouse|LisStartServer|LisKeepState|LisPrintArgs)(:(.*))?\z'
+$switchRe = '(?s)^-(LisFull|LisNoGuard|LisNoLoopGuard|LisNoReadGuard|LisNoCompactBrief|LisStrictSlot|LisUserScope|LisWeb|LisWebAuto|LisTerminal|LisNoMouse|LisStartServer|LisKeepState|LisPrintArgs)(:(.*))?\z'
 # pwsh -File passes -X:true|false as '-X' followed by a [bool] but -X:0 as '-X' followed
 # by the string '0', the same as '-X 0'. Only the process command line keeps the colon,
 # so when this script is the -File target ($MyInvocation.Line is empty) check it there.
@@ -1312,7 +1325,10 @@ function Write-LisBanner {
         }
     }
     if (-not $LisTask) { $e.WriteLine('claude-local: profile: none'); return }
-    $guardState = if ($LisNoGuard) { 'off' } elseif ($LisNoLoopGuard) { 'on, loop-guard+repeat-guard off' } else { 'on' }
+    $guardState = if ($LisNoGuard) { 'off' } elseif ($LisNoLoopGuard) { 'on, loop-guard+repeat-guard+read-guard+compact-brief off' }
+        elseif ($LisNoReadGuard -or $LisNoCompactBrief) {
+            'on, ' + (@(if ($LisNoReadGuard) { 'read-guard' }; if ($LisNoCompactBrief) { 'compact-brief' }) -join '+') + ' off' }
+        else { 'on' }
     $e.WriteLine("claude-local: profile: $LisTask   tools: $tools   guard: $guardState")
     $denied = $profiles[$LisTask].deny
     if ($LisTask -eq 'longrun') { $denied = @($denied) + 'Edit of lis-facts-inject-*' }
@@ -1436,6 +1452,30 @@ try {
                 $cfg.hooks[$ev] = @($cfg.hooks[$ev] | Where-Object { $_ }) + @([ordered]@{
                         hooks = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$repeat`""; timeout = 10 })
                     })
+            }
+            # read-guard: denies a Read of lines already read since the last compaction from
+            # an unchanged file, and small slices of a file read more than 12 times
+            # (PreToolUse); records what each Read returned (PostToolUse); a compaction or
+            # any session start ends the stretch (PreCompact, SessionStart with no matcher:
+            # the context is new or not known to hold the text). No onFailure = 'block'.
+            if (-not $LisNoReadGuard) {
+                $readGuard = Add-LisHook @('hooks', 'read-guard.py')
+                $readCmd = [ordered]@{ type = 'command'; command = "$hookPython -I `"$readGuard`""; timeout = 5 }
+                foreach ($ev in 'PreToolUse', 'PostToolUse') {
+                    $cfg.hooks[$ev] = @($cfg.hooks[$ev] | Where-Object { $_ }) + @([ordered]@{
+                            matcher = 'Read'; hooks = @($readCmd) })
+                }
+                $cfg.hooks['PreCompact'] = @($cfg.hooks['PreCompact'] | Where-Object { $_ }) + @([ordered]@{
+                        hooks = @($readCmd) })
+                $cfg.hooks['SessionStart'] = @($cfg.hooks['SessionStart'] | Where-Object { $_ }) + @([ordered]@{
+                        hooks = @($readCmd) })
+            }
+            # compact-brief: its PreCompact stdout asks the summary for at most 1,200 words in
+            # five fixed sections (no matcher: auto and manual). It always exits 0.
+            if (-not $LisNoCompactBrief) {
+                $brief = Add-LisHook @('hooks', 'compact-brief.py')
+                $cfg.hooks['PreCompact'] = @($cfg.hooks['PreCompact'] | Where-Object { $_ }) + @([ordered]@{
+                        hooks = @([ordered]@{ type = 'command'; command = "$hookPython -I `"$brief`""; timeout = 5 }) })
             }
         }
         # verify-doc: deterministic figure checks on every .md the session writes or edits,

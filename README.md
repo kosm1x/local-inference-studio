@@ -258,6 +258,16 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
   result and ends the turn when 8 different Bash/PowerShell commands did (other tools
   get the note only; the 2026-12-07 web loop: about 30 different commands, one 13-line
   listing; verified on a headless host run, UNVERIFIED interactively and in lis-web)
+- [scripts/hooks/read-guard.py](scripts/hooks/read-guard.py) - PreToolUse and
+  PostToolUse hook on Read that denies a Read of lines already returned since the last
+  compaction or session start while the file is unchanged, and, after more than 12
+  Reads of one file, a Read of 50 lines or fewer; the denial points to Grep or a wider
+  Read and offers no retry (verified on headless host and lis-web runs 2026-12-08;
+  `-LisNoReadGuard` drops it; docs/SETUP.md step 8)
+- [scripts/hooks/compact-brief.py](scripts/hooks/compact-brief.py) - PreCompact hook
+  whose output asks the compaction summary for at most 1,200 words in five fixed
+  sections (2026-12-08, two host runs per arm at about 51K tokens: 681 and 820 words
+  with it, 1,273 and 1,318 without; `-LisNoCompactBrief` drops it; docs/SETUP.md step 8)
 - [bench/README.md](bench/README.md) — P3 bench result schema
 
 ## Rules

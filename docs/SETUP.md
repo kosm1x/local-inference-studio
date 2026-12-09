@@ -1650,6 +1650,37 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   baselines. Tests: `python -I scripts/hooks/tests/loop-guard_test.py`; replay of the
   effort-low-forced capture: `python -I scripts/hooks/tests/loop-guard_replay.py` (prints
   SKIP when the gitignored capture is absent, as in a fresh clone).
+- PreToolUse and PostToolUse (matcher `Read`), PreCompact and SessionStart (no matcher)
+  hook `scripts/hooks/read-guard.py` (Python 3, stdlib, `python -I`; added with
+  loop-guard, dropped by `-LisNoGuard`, `-LisNoLoopGuard` or `-LisNoReadGuard`). On
+  PostToolUse it records the line range a text Read returned, per session and file,
+  with the file's change signature (mtime, size and file id; ctime too outside
+  Windows); only path hashes, ranges, counts and signatures are stored, under
+  `lis-read-guard` in the temp root. On PreToolUse it denies a Read whose requested
+  lines are all inside ranges recorded since the last PreCompact or SessionStart while
+  the signature is unchanged; the reason names the lines and the earlier range, says
+  such Reads are denied until the file changes or the context is compacted, and points
+  to Grep (content output) and, when the file has unread lines, to a Read of more than
+  50 lines that includes them. It offers no retry (operator ruling 2026-12-08: a
+  promised retry could be denied by loop-guard, which counts denied calls). After more
+  than 12 Reads of one file it also denies a Read with a limit of 50 lines or fewer
+  that includes unread lines, and asks for a Read of more than 50 lines or Grep. It
+  never denies a file it cannot stat, a directory, an image, PDF or notebook, or on
+  input it cannot parse, and makes no decision on any error. Two Reads of one file in
+  a single batch both run (nothing is recorded yet). Verified on headless host and
+  lis-web runs on 2026-12-08 (record, deny; on the host also the reset at a manual
+  `/compact`); limits and figures in docs/ROADMAP.md. Tests:
+  `python -I scripts/hooks/tests/read-guard_test.py`.
+- PreCompact hook `scripts/hooks/compact-brief.py` (Python 3, stdlib, `python -I`;
+  added with loop-guard, dropped by `-LisNoGuard`, `-LisNoLoopGuard` or
+  `-LisNoCompactBrief`). Its stdout, which Claude Code adds to the summary
+  instructions, asks for at most 1,200 words in five sections (task and current step,
+  files changed, facts verified, decisions and user instructions, next step), no pasted
+  code or tool output and no chronological account, and says that the user's own
+  `/compact` instructions win where they differ. Verified on host runs on 2026-12-08
+  (the hook ran at a manual `/compact`; summaries of 681 and 820 words with it against
+  1,273 and 1,318 without, two runs per arm); precedence against a `/compact` argument
+  is UNVERIFIED live. Tests: `python -I scripts/hooks/tests/compact-brief_test.py`.
 - PostToolUse, PostToolUseFailure, Stop and SubagentStop hook
   `scripts/hooks/repeat-guard.py` (Python 3, stdlib, `python -I`; no matcher, so the
   tool events run after every tool and SubagentStop for every agent type; added with
@@ -1731,7 +1762,8 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   check decides `facts_read_after_boundary_any`). Tests:
   `python -I scripts/hooks/tests/facts-inject_test.py`.
 - Hook copies (ledger S-B3): every hook script a run registers (`lis-guard.py`,
-  `loop-guard.py`, `repeat-guard.py`, `verify-doc.py`, `facts-inject.py`) runs from a
+  `loop-guard.py`, `repeat-guard.py`, `read-guard.py`, `compact-brief.py`,
+  `verify-doc.py`, `facts-inject.py`) runs from a
   copy in `%TEMP%\lis-hooks-<stamp>-<pid>\`, made at launch, byte-identical to the repo
   file, marked read-only and kept after exit for forensics (the banner names it:
   `claude-local: hook copies: <dir>`). An edit of the repo files mid-session changes no

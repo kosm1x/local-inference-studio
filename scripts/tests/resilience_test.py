@@ -411,12 +411,15 @@ WEB_DENIES = ['PowerShell', 'mcp__playwright__browser_evaluate',
               # any server's tools of those names, plugin servers included (audit W1)
               'mcp__*__browser_evaluate', 'mcp__*__browser_run_code_unsafe',
               'mcp__*__browser_file_upload']
-GUARD_HOOKS = ['lis-guard.py', 'loop-guard.py', 'repeat-guard.py', 'verify-doc.py']
+GUARD_HOOKS = ['lis-guard.py', 'loop-guard.py', 'repeat-guard.py', 'read-guard.py',
+               'compact-brief.py', 'verify-doc.py']
 PROFILE_HOOKS = [([], GUARD_HOOKS), (['-LisTask', 'review'], GUARD_HOOKS),
                  (['-LisTask', 'edit'], GUARD_HOOKS),
                  (['-LisTask', 'longrun'], GUARD_HOOKS + ['facts-inject.py']),
                  (['-LisFull'], GUARD_HOOKS),
                  (['-LisNoLoopGuard'], ['lis-guard.py', 'verify-doc.py']),
+                 (['-LisNoReadGuard'], [h for h in GUARD_HOOKS if h != 'read-guard.py']),
+                 (['-LisNoCompactBrief'], [h for h in GUARD_HOOKS if h != 'compact-brief.py']),
                  (['-LisNoGuard'], []),
                  # path C (docs/web-access.md): the lean set with the example MCP config
                  (['--mcp-config', 'scripts/web-access.example.mcp.json'], GUARD_HOOKS)]
@@ -526,6 +529,16 @@ def check_hook_settings(name, cfg, want, err):
     else:
         check(f'hook copies {name}: no UserPromptSubmit hook without loop-guard',
               'UserPromptSubmit' not in cfg['hooks'], f"{list(cfg['hooks'])}")
+    # read-guard: Pre- and PostToolUse (matcher Read), PreCompact (no matcher) and
+    # SessionStart (no matcher); compact-brief: PreCompact alone, no matcher
+    for script, want_evs in (('read-guard.py', [('PostToolUse', 'Read'), ('PreCompact', None),
+                                               ('PreToolUse', 'Read'),
+                                               ('SessionStart', None)]),
+                             ('compact-brief.py', [('PreCompact', None)])):
+        got = sorted((ev, g.get('matcher')) for ev, gs in cfg['hooks'].items() for g in gs
+                     if any(script in h['command'] for h in g['hooks']))
+        check(f'hook copies {name}: {script} on {want_evs if script in want else "nothing"}',
+              got == (want_evs if script in want else []), f'{got}')
     vd = [rest for _, p, rest in hooks if p.endswith('/verify-doc.py')]
     check(f'hook copies {name}: verify-doc gets --script <repo>/scripts/verify-doc.py (audit C1)',
           vd == [f' --hook --script "{REPO.replace(os.sep, "/")}/scripts/verify-doc.py"'], f'{vd}')
@@ -1478,10 +1491,11 @@ def test_relaunch():
             d = check_hook_settings('stub longrun', cfg, GUARD_HOOKS + ['facts-inject.py'], err)
             d = d and os.path.normpath(d)
             src = {n: 'scripts/hooks/' + n
-                   for n in ('lis-guard.py', 'loop-guard.py', 'repeat-guard.py', 'facts-inject.py')}
+                   for n in ('lis-guard.py', 'loop-guard.py', 'repeat-guard.py', 'read-guard.py',
+                             'compact-brief.py', 'facts-inject.py')}
             src['verify-doc.py'] = 'scripts/verify-doc.py'
             names = sorted(os.listdir(d)) if d and os.path.isdir(d) else []
-            check('hook copies: the five hook scripts copied, the directory kept after exit',
+            check('hook copies: the seven hook scripts copied, the directory kept after exit',
                   rc == 0 and len(calls) == 1 and names == sorted(src), f'{rc} {names} {err}')
             for n in names:
                 fp = os.path.join(d, n)
@@ -1520,8 +1534,8 @@ def test_relaunch():
             err += f' {e}'
         check('supervisor: -LisPrintArgs launches nothing; facts-inject at compact and startup',
               rc == 0 and not calls and 'claude-local: relaunch: max 1' in err
-              and [(h['matcher'], 'facts-inject.py' in h['hooks'][0]['command']) for h in hooks]
-              == [('compact', True), ('startup', True)], f'{hooks} {err}')
+              and [h['matcher'] for h in hooks if 'facts-inject.py' in h['hooks'][0]['command']]
+              == ['compact', 'startup'], f'{hooks} {err}')
 
 
 def main():

@@ -24,7 +24,8 @@ A DRIFT_RE web call (class search or read) that is a drift repeat of the previou
 its class (search: query words a superset of, or overlapping at Jaccard >= DRIFT_JACCARD
 with, the previous ones; read: the same page) is denied from the third drift repeat
 in a row on (a non-matching call of the class resets the run, other tools do not). More
-than WEB_BURST_MAX searches in a row with no non-web tool call between them are denied.
+than WEB_BURST_MAX searches in a row are denied; a non-web tool call, or a page read (class
+read) that is not itself denied, between them starts the count again.
 Stop rule: after STOP_AFTER denials in a row (any rule above), the next denial also ends
 the turn: the output adds "continue": false and a stopReason to the deny. A call that
 passes, or a stop, starts the count again. Verified live 2026-12-07 on one headless (-p)
@@ -102,6 +103,8 @@ SESSION_RE = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
 DRIFT_RE = {'search': re.compile(r'mcp__.+__(?:web|exa|jina)_search|WebSearch'),
             'read': re.compile(r'mcp__.+__web_read(?:_tweet)?|WebFetch')}
 DRIFT_JACCARD = 0.8    # search token-set overlap at or above this is a near-repeat
+# A non-web tool call or an allowed page read resets the search run: reading a result page
+# is acting on a result. A denied search or read leaves the run as it is.
 WEB_BURST_MAX = 20     # searches in a row; the next one is denied (operator ruling pending)
 # Mutations of one file in a row; the next one is denied. Measured 2026-12-06 over the
 # local, gitignored bench/results (559 stream-json sessions, sub-folders included; method
@@ -351,7 +354,7 @@ def step(state, tool_name, tool_input):
         web = {'drift_prev': {**state['drift_prev'], cls: toks},
                'drift_run': {**state['drift_run'], cls: run + 1 if drift else 0},
                'drift_denied': {**state['drift_denied'], cls: told if drift else 0},
-               'web_run': state['web_run'] + 1 if search else state['web_run']}
+               'web_run': state['web_run'] + 1 if search else 0}
     calls = (calls + [h])[-WINDOW:]
     denied = {k: v for k, v in denied.items() if k in calls}
     return None, dict(state, calls=calls, denied=denied, **web)

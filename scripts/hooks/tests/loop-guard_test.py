@@ -837,7 +837,7 @@ def web_cases(fail):
     want('an exact-repeat deny keeps drift_run and web_run',
          (s.get('drift_run'), s.get('web_run')), ({'search': 2}, 3))
     # burst cap: searches only
-    distinct = [q(f'topic{i} subject{i} angle{i}') for i in range(31)]
+    distinct = [q(f'topic{i} subject{i} angle{i}') for i in range(41)]
     want('20 distinct searches pass, the 21st denies', seq(distinct[:21]), [None] * 20 + ['deny'])
     s, ds = g.fresh(), []
     for name, ti in distinct[:22]:
@@ -851,11 +851,24 @@ def web_cases(fail):
     want('a denied burst call does not count', s['web_run'], 20)
     reads = [rd(f'https://example.com/docs/page{i}') for i in range(25)]
     want('1 search + 25 reads never deny', seq(distinct[:1] + reads), [None] * 26)
-    want('reads do not count toward the burst', after(distinct[:1] + reads)['web_run'], 1)
-    want('after 20 searches a read passes, then the 21st search denies',
-         seq(distinct[:20] + reads[:1] + distinct[20:21])[-2:], [None, 'deny'])
-    want('a read does not reset the burst', seq(distinct[:20] + reads[:1] + distinct[20:21])[-1],
-         'deny')
+    want('reads do not count toward the burst', after(reads + distinct[:1])['web_run'], 1)
+    want('an allowed read resets web_run', after(distinct[:1] + reads)['web_run'], 0)
+    want('20 searches, a read, 20 more searches pass; the 21st after the read denies',
+         seq(distinct[:20] + reads[:1] + distinct[20:41]), [None] * 41 + ['deny'])
+    # a denied read (exact repeat, or drift) does not reset the run: the next search denies
+    s = after(distinct[:20])
+    s = dict(s, calls=s['calls'][-9:] + [g.call_hash(*reads[0])] * 3)
+    d, s = g.step(s, *reads[0])
+    want('an exact-repeat-denied read is denied and keeps web_run',
+         (d[0] if d else None, s['web_run']), ('deny', 20))
+    want('after an exact-repeat-denied read the next search denies',
+         (g.step(s, *distinct[20])[0] or [None])[0], 'deny')
+    s = after([rd(URL), rd(URL, selector='main'), rd(URL, engine='browser')] + distinct[:20])
+    d, s = g.step(s, *rd(URL, fresh=True))
+    want('a drift-denied read is denied and keeps web_run',
+         (d[0] if d else None, s['web_run']), ('deny', 20))
+    want('after a drift-denied read the next search denies',
+         (g.step(s, *distinct[20])[0] or [None])[0], 'deny')
     mixed = []
     for i in range(30):
         if i and i % 10 == 0:

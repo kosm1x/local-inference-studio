@@ -197,6 +197,7 @@ def check_web_run(name, extra, want_tools, profile):
 WEB_PROFILES = [([], LEAN_TOOLS, None),
                 (['-LisTask', 'review'], 'Bash,Read,Glob,Grep,Skill', 'review'),
                 (['-LisTask', 'edit'], LEAN_TOOLS, 'edit'),
+                (['-LisTask', 'build'], LEAN_TOOLS, 'build'),
                 (['-LisTask', 'longrun'], LEAN_TOOLS, 'longrun')]
 # Each refused before any output, with a message naming -LisWeb, on the host and inside.
 REFUSED = [['-LisFull'], ['-LisNoGuard'], ['-LisUserScope'],
@@ -207,8 +208,11 @@ REFUSED = [['-LisFull'], ['-LisNoGuard'], ['-LisUserScope'],
            ['--allowed-tools=WebSearch'],
            ['--allowedTools', 'mcp__lis-web__web_read'],
            ['-LisTask', 'review', '--mcp-config', 'x.json'],
-           ['-LisTask', 'edit', '--permission-mode', 'auto']]
+           ['-LisTask', 'edit', '--permission-mode', 'auto'],
+           ['-LisTask', 'build', '--permission-mode', 'auto'], ['-LisTask', 'build', '-LisFull'],
+           ['-LisTask', 'build', '-LisNoGuard']]
 KEPT = [['--permission-mode', 'acceptEdits'], ['--permission-mode', 'plan'],
+        ['-LisTask', 'build'],
         ['-p', 'what does --permission-mode auto do with WebFetch?'],
         ['--disallowedTools', 'WebFetch'],
         ['--allowedTools', 'Bash(git status)', '-p', 'WebFetch']]
@@ -228,6 +232,50 @@ AUTO_REFUSED = [(['-LisWebAuto'], '-LisWebAuto needs -LisWeb'),
                  '-LisWeb cannot be combined with --permission-mode auto'),
                 (['-LisWeb', '-LisWebAuto', '-LisUserScope'],
                  '-LisWeb cannot be combined with -LisUserScope')]
+# -LisWebShell (operator ruling 2026-12-09): two allow rules, banner lines, a policy sentence;
+# refused without -LisWeb and with -LisTask review, edit or longrun; kept with -p, --print,
+# --output-format, no profile, build and -LisWebAuto.
+SHELL_RULES = ['Bash(curl *)', 'Bash(python3 *)']
+SHELL_BANNER = ('claude-local: web shell: curl, python3 allowed without a prompt '
+                '(-LisWebShell; operator ruling 2026-12-09)')
+SHELL_REFUSED = [['-LisWebShell'], ['-LisWebShell:true'], ['-LisWebShell', '-p', 'x'],
+                 ['-LisTask', 'build', '-LisWebShell'], ['-LisWebShell', '--output-format', 'json']]
+SHELL_KEPT = ([['-LisWebShell'], ['-LisWebShell', '-p', 'x'], ['-LisWebShell', '--print', 'x'],
+               ['-LisWebShell', '--output-format', 'json', '-p', 'x'],
+               ['-LisWebShell', '--output-format=json', '-p', 'x'], ['-LisWebShell', '-LisWebAuto'],
+               ['-LisWebShell:false', '-p', 'x'], ['-LisWebShell:false', '-LisTask', 'review'],
+               ['-LisWebShell:false', '-LisTask', 'edit'], ['-LisWebShell', '-LisTask', 'build', '-p', 'x']])
+# Refused with -LisTask edit or longrun: /work is read-only under the switch (round 4).
+SHELL_PROFILE_REFUSED = [(['-LisWebShell', '-LisTask', 'edit'], 'edit'),
+                         (['-LisTask', 'longrun', '-LisWebShell', '-p', 'x'], 'longrun'),
+                         (['-LisTask:edit', '-LisWebShell:true', '-p', 'x'], 'edit')]
+
+
+def shell_profile_msg(p):
+    return (f'-LisWebShell cannot be combined with -LisTask {p}: /work is read-only under the '
+            f'switch, and the {p} profile changes files there. Use -LisTask build (it writes '
+            'under /work/lis-out) or no -LisTask.')
+
+
+SHELL_RO_BANNER = 'claude-local: web shell: /work is read-only; write under /work/lis-out'
+SHELL_POLICY = (' This session can write only under /work/lis-out; the rest of /work is '
+                'read-only. Create every file there.')
+SHELL_POLICY_BUILD = ' The one new folder of the build profile goes under /work/lis-out.'
+# Refused with -LisTask review (the profile changes no file), on both sides, before any output.
+SHELL_REVIEW_REFUSED = [['-LisWebShell', '-LisTask', 'review'],
+                        ['-LisTask:review', '-LisWebShell:true', '-p', 'x'],
+                        ['-LisWebAuto', '-LisTask', 'review', '-LisWebShell']]
+SHELL_REVIEW_MSG = ('-LisWebShell cannot be combined with -LisTask review: the review profile '
+                    'changes no file, and curl -o or a python3 script would.')
+# The two curl config-file ask rules the switch keeps (a config file lis-guard does not read).
+SHELL_ASK_KEEP = ('Bash(curl * -K*)', 'Bash(curl *--config*)')
+
+
+def shell_ask_kept(ask):
+    """The ask list -LisWebShell leaves: no "Bash(curl " or "Bash(python3 " rule, no bare form,
+    except the two curl config-file rules."""
+    return [x for x in ask if x in SHELL_ASK_KEEP
+            or not (x.startswith(('Bash(curl ', 'Bash(python3 ')) or x in ('Bash(curl)', 'Bash(python3)'))]
 
 
 def test_web_runs():
@@ -249,11 +297,48 @@ def test_refusals(wrapper=None, cwd=REPO):
         rc, argv, cfg, mcp, out, err = print_args(['-LisWeb'] + extra, wrapper, cwd)
         printed = mcp is not None if INNER else docker_args(out) is not None
         check(f'{where}: kept: -LisWeb {" ".join(extra)}', rc == 0 and printed, f'{rc} {err}')
+    if not INNER:   # the host hands the profile to the container's wrapper unchanged
+        rc, _, _, _, out, err = print_args(['-LisWeb', '-LisTask', 'build'], wrapper, cwd)
+        got = docker_args(out) or []
+        check('host: -LisWeb -LisTask build ends the docker line with -LisWeb -LisTask build',
+              rc == 0 and got[-7:] == ['pwsh', '-NoProfile', '-File',
+                                       '/lis/scripts/claude-local.ps1', '-LisWeb', '-LisTask',
+                                       'build'], f'{rc} {got[-7:]} {err}')
     for extra, why in AUTO_REFUSED:
         rc, argv, cfg, mcp, out, err = print_args(extra, wrapper, cwd)
         check(f'{where}: auto refused: {" ".join(extra)}',
               rc != 0 and cfg is None and not out.strip() and why in err
               and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for extra in SHELL_REFUSED:
+        rc, argv, cfg, mcp, out, err = print_args(extra, wrapper, cwd)
+        check(f'{where}: shell refused: {" ".join(extra)}',
+              rc != 0 and cfg is None and not out.strip() and '-LisWebShell needs -LisWeb' in err
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for extra in SHELL_REVIEW_REFUSED + ([] if INNER else [['-LisTerminal', '-LisWebShell', '-LisTask', 'review']]):
+        rc, argv, cfg, mcp, out, err = print_args(['-LisWeb'] + extra, wrapper, cwd)
+        check(f'{where}: shell refused with review: -LisWeb {" ".join(extra)}',
+              rc != 0 and cfg is None and not out.strip() and SHELL_REVIEW_MSG in thrown_text(err)
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for extra, p in SHELL_PROFILE_REFUSED:
+        rc, argv, cfg, mcp, out, err = print_args(['-LisWeb'] + extra, wrapper, cwd)
+        check(f'{where}: shell refused with {p}: -LisWeb {" ".join(extra)}',
+              rc != 0 and cfg is None and not out.strip()
+              and shell_profile_msg(p) in thrown_text(err)
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for extra in SHELL_KEPT + ([] if INNER else [['-LisTerminal', '-LisWebShell']]):
+        rc, argv, cfg, mcp, out, err = print_args(['-LisWeb'] + extra, wrapper, cwd)
+        printed = mcp is not None if INNER else docker_args(out) is not None
+        check(f'{where}: shell kept: -LisWeb {" ".join(extra)}', rc == 0 and printed, f'{rc} {err}')
+    if not INNER:   # passed to the container's wrapper in the caller's order, like -LisWebAuto
+        tail = ['pwsh', '-NoProfile', '-File', '/lis/scripts/claude-local.ps1', '-LisWeb']
+        for extra in (['-LisWebShell', '-LisTask', 'build', '-p', 'x'],
+                      ['-LisTask', 'build', '-LisWebShell:false'],
+                      ['-LisWebAuto', '-LisWebShell', '-LisTask', 'build']):
+            rc, _, _, _, out, err = print_args(['-LisWeb'] + extra, wrapper, cwd)
+            got = docker_args(out) or []
+            check(f'host: -LisWeb {" ".join(extra)} ends the docker line with -LisWeb '
+                  f'{" ".join(extra)}', rc == 0 and got[-len(tail) - len(extra):] == tail + extra,
+                  f'{rc} {got[-10:]} {err}')
 
 
 def norm_run(argv, cfg):
@@ -323,6 +408,71 @@ def test_web_auto():
           and AUTO_BANNER in err.splitlines()
           and 'Task profile: review' in (value_after(argv, '--append-system-prompt') or ''),
           f'{rc} {err}')
+
+
+def test_web_shell():
+    """In the container: -LisWebShell appends exactly Bash(curl *) and Bash(python3 *) to
+    permissions.allow, drops the curl and python3 ask rules (every other ask rule kept, in
+    order) and prints its banner line; nothing else changes (operator ruling 2026-12-09).
+    Kept with -p and every profile, and with -LisWebAuto."""
+    rc0, argv0, cfg0, _, _, err0 = print_args(['-LisWeb'])
+    rc1, argv1, cfg1, _, _, err1 = print_args(['-LisWeb', '-LisWebShell'])
+    rc2, argv2, cfg2, _, _, err2 = print_args(['-LisWeb', '-LisWebShell:false'])
+    if cfg0 is None or cfg1 is None or cfg2 is None:
+        check('shell: the three runs print settings', False, f'{rc0} {rc1} {rc2} {err1}{err2}')
+        return
+    allow0, allow1 = cfg0['permissions']['allow'], cfg1['permissions']['allow']
+    check('shell (a): -LisWebShell appends exactly the two rules to permissions.allow',
+          rc1 == 0 and allow1 == allow0 + SHELL_RULES, allow1[-4:])
+    check('shell (a): neither rule without the switch or with -LisWebShell:false',
+          not [r for r in SHELL_RULES if r in allow0 or r in cfg2['permissions']['allow']],
+          [r for r in SHELL_RULES if r in allow0])
+    ask0, ask1 = cfg0['permissions']['ask'], cfg1['permissions']['ask']
+    check('shell (a): with the switch no ask rule starts with Bash(curl or Bash(python3 , every '
+          'other kept in order; without it (or :false) the ask list is unchanged',
+          ask1 == shell_ask_kept(ask0) and len(ask1) < len(ask0)
+          and 'Bash(curl * -o*)' in ask0 and 'Bash(curl * -o*)' not in ask1
+          and cfg2['permissions']['ask'] == ask0, [x for x in ask0 if x not in ask1][:5])
+    check('shell (a): the curl -K and --config ask rules stay with the switch',
+          all(x in ask0 and x in ask1 for x in SHELL_ASK_KEEP), [x for x in ask1 if 'curl' in x])
+    rest = json.loads(json.dumps(cfg1))
+    rest['permissions']['allow'] = allow0
+    rest['permissions']['ask'] = ask0
+    check('shell (b): beside allow and ask the claude line and settings are unchanged '
+          '(defaultMode default, deny, hooks)', norm_run(argv1, rest) == norm_run(argv0, cfg0)
+          and cfg1['permissions'].get('defaultMode') == 'default', list(cfg1))
+    check('shell (c): -LisWebShell:false equals absent',
+          rc2 == 0 and norm_run(argv2, cfg2) == norm_run(argv0, cfg0), list(cfg2))
+    check('shell (d): the two banner lines only with the switch',
+          SHELL_BANNER in err1.splitlines() and SHELL_BANNER not in err0
+          and SHELL_RO_BANNER in err1.splitlines() and SHELL_RO_BANNER not in err0
+          and SHELL_BANNER not in err2 and SHELL_RO_BANNER not in err2, err1)
+    pol0 = value_after(argv0, '--append-system-prompt') or ''
+    pol1 = value_after(argv1, '--append-system-prompt') or ''
+    check('shell (g): the policy gains the lis-out sentence with the switch only, at its end',
+          pol1 == pol0 + SHELL_POLICY and SHELL_POLICY not in pol0, pol1[-300:])
+    _, argvb, _, _, _, _ = print_args(['-LisWeb', '-LisWebShell', '-LisTask', 'build'])
+    polb = value_after(argvb, '--append-system-prompt') or ''
+    check('shell (g): with -LisTask build also the folder sentence',
+          polb.endswith(SHELL_POLICY + SHELL_POLICY_BUILD) and 'Task profile: build' in polb,
+          polb[-300:])
+    for p in (None, 'build'):
+        prof = ['-LisTask', p] if p else []
+        rcb, _, base, _, _, _ = print_args(['-LisWeb'] + prof + ['-p', 'x'])
+        rc, argv, cfg, _, _, err = print_args(['-LisWeb', '-LisWebShell'] + prof + ['-p', 'x'])
+        ok = rc == 0 and rcb == 0 and cfg is not None and base is not None
+        check(f'shell (e): -LisWeb -LisWebShell {" ".join(prof)} -p x: allow = the same run '
+              'without the switch + the two rules, its ask minus curl/python3, the banner line',
+              ok and cfg['permissions']['allow'] == base['permissions']['allow'] + SHELL_RULES
+              and cfg['permissions']['ask'] == shell_ask_kept(base['permissions']['ask'])
+              and SHELL_BANNER in err.splitlines()
+              and (not p or f'Task profile: {p}' in (value_after(argv, '--append-system-prompt') or '')),
+              f'{rc} {rcb} {err[-300:]}')
+    rc, argv, cfg, _, _, err = print_args(['-LisWeb', '-LisWebShell', '-LisWebAuto'])
+    check('shell (f): with -LisWebAuto: defaultMode auto, the two rules, both banner lines',
+          rc == 0 and cfg is not None and cfg['permissions'].get('defaultMode') == 'auto'
+          and cfg['permissions']['allow'][-2:] == SHELL_RULES
+          and SHELL_BANNER in err.splitlines() and AUTO_BANNER in err.splitlines(), f'{rc} {err}')
 
 
 def test_automode_file():
@@ -522,7 +672,7 @@ def env_file_path(name):
     return os.path.join(os.environ['TEMP'], name + '.env')
 
 
-def want_docker(lis, work, name, run_dir, inner, tty='-i', overlay=False, state=None):
+def want_docker(lis, work, name, run_dir, inner, tty='-i', overlay=False, state=None, shell=False):
     mounts = [(lis, '/lis', True)]
     if overlay:
         mounts += [(os.path.join(run_dir, 'empty'), '/lis/.env', True)]
@@ -532,7 +682,9 @@ def want_docker(lis, work, name, run_dir, inner, tty='-i', overlay=False, state=
         mounts += [(os.path.join(state, 'projects'), '/home/lis/.claude/projects', False),
                    (os.path.join(state, 'history.jsonl'), '/home/lis/.claude/history.jsonl',
                     False)]
-    mounts += [(work, '/work', False)]
+    mounts += [(work, '/work', shell)]
+    if shell:   # -LisWebShell: /work read-only, <work>\lis-out read-write after it
+        mounts += [(os.path.join(work, 'lis-out'), '/work/lis-out', False)]
     flat = []
     for src, dst, ro in mounts:
         flat += ['--mount', f'type=bind,source={src},target={dst}' + (',readonly' if ro else '')]
@@ -645,6 +797,25 @@ if ($args[0] -eq 'run') {
     if ($i -ge 0 -and (Test-Path -LiteralPath $args[$i + 1])) {
         Copy-Item -LiteralPath $args[$i + 1] -Destination (Join-Path $dir 'env-copy.txt')
     }
+    # -LisWebShell: lis-out must exist when docker is called (docker would make it itself),
+    # and plant.txt lists what the "session" leaves there: d|f|h <rel> or j <rel> <target>.
+    foreach ($a in $args) {
+        if ($a -notmatch '^type=bind,source=(.*),target=/work/lis-out$') { continue }
+        $out = $Matches[1]
+        if (-not (Test-Path -LiteralPath $out -PathType Container)) { exit 9 }
+        $plant = Join-Path $dir 'plant.txt'
+        if (-not (Test-Path -LiteralPath $plant)) { continue }
+        foreach ($p in Get-Content -LiteralPath $plant) {
+            $kind, $rel, $target = $p -split ' ', 3
+            $path = Join-Path $out $rel
+            if ($kind -eq 'j') { $null = New-Item -ItemType Junction -Path $path -Target $target; continue }
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path)
+            if ($kind -eq 'f') { [IO.File]::WriteAllText($path, 'x'); continue }
+            $null = New-Item -ItemType Directory -Path $path
+            if ($kind -eq 'h') { (Get-Item -LiteralPath $path).Attributes += 'Hidden' }
+        }
+    }
+    if ($mode -eq 'throw') { throw 'docker stub: run failed' }
     exit 7
 }
 if ($args[0] -eq 'inspect') {
@@ -1041,7 +1212,7 @@ def test_no_mouse(root):
           and f'ends in "{NO_MOUSE_NOTE}"' in doc
           and "Claude Code's fullscreen renderer (its own scrolling, flicker-free redraw) "
               'is off' in doc
-          and '-LisWebAuto, -LisTerminal, -LisNoMouse, -LisTask NAME,' in doc, '')
+          and '-LisWebAuto, -LisWebShell, -LisTerminal, -LisNoMouse, -LisTask NAME,' in doc, '')
 
 
 START_TEXT = ('claude-local: server down; started the scheduled task',
@@ -1128,6 +1299,196 @@ KEEP_TARGETS = ['/lis', '/lis/logs', '/home/lis', '/home/lis/.claude/projects',
                 '/home/lis/.claude/history.jsonl', '/work']
 KEEP_REFUSED = [['-LisKeepState'], ['-LisKeepState', '-LisTask', 'review', '-p', 'x'],
                 ['-LisKeepState:true', '-LisStartServer']]
+
+
+SHELL_WARN = ('claude-local: WARNING: the session created {}; look at it before a session reads '
+              'files in that folder, before you run git there, or before you open it in Explorer')
+SHELL_HELD = ('claude-local: WARNING: lis-out already holds {} from an earlier run; this session '
+              'can read it')
+SHELL_UNREAD = 'claude-local: WARNING: the lis-out scan could not read '
+# What a session can leave in lis-out (plant.txt lines) and the hits the scan names: every
+# listed name and extension in any case, at any depth, a hidden one too; never a non-hit.
+SHELL_PLANT = ['d x\\.Claude', 'd .GIT', 'f .mcp.json', 'f x\\claude.txt', 'f a\\b\\c\\d\\CLAUDE.md',
+               'h y\\.git', 'f claude.LOCAL.md', 'f z\\Desktop.ini', 'f s.LNK', 'f s.url', 'f s.Scf',
+               'f s.library-ms', 'f notCLAUDE.md', 'f s.lnk.txt', 'f desktop.ini.bak']
+SHELL_HITS = ['x\\.Claude', '.GIT', '.mcp.json', 'a\\b\\c\\d\\CLAUDE.md', 'y\\.git',
+              'claude.LOCAL.md', 'z\\Desktop.ini', 's.LNK', 's.url', 's.Scf', 's.library-ms']
+
+
+def run_name(lis, got):
+    """The container name and the per-run dir of a docker line."""
+    name = value_after(got, '--name') or ''
+    m = re.match(r'lis-web-(\d{8}-\d{6}-\d+)\Z', name)
+    return name, os.path.join(lis, 'logs', f'web-{m.group(1)}' if m else '?'), bool(m)
+
+
+def test_shell_mounts(root, stub_dir):
+    """-LisWebShell on the host (round 4): the work dir read-only at /work, <work>\\lis-out
+    read-write after it, created at launch (before docker is called), refused as a file or
+    junction; the lis-out scan (round 5) before the run ("already holds") and in the finally
+    block after it ("created", new hits only), not following junctions, not under
+    -LisPrintArgs, never the work dir outside lis-out, and loud about a folder it cannot read."""
+    lis, wrapper, work = make_tree(root)
+    inner = ['-LisWebShell', '-LisTask', 'build', '-p', 'hi']
+    out_dir = os.path.join(work, 'lis-out')
+    rc, out, err = run_wrapper(['-LisPrintArgs', '-LisWeb'] + inner, wrapper, work)
+    got = docker_args(out) or []
+    name, run_dir, ok = run_name(lis, got)
+    check('shell mounts: -LisPrintArgs prints /work read-only, then lis-out read-write, the '
+          'switch passed inside', rc == 0 and ok
+          and got == want_docker(lis, work, name, run_dir, inner, shell=True),
+          f'{rc} {err[-300:]}\n{json.dumps(got)}')
+    binds = [x for x in got if x.startswith('type=bind,')]
+    check('shell mounts: the last two mounts are /work (readonly) and /work/lis-out (no readonly)',
+          binds[-2:] == [f'type=bind,source={work},target=/work,readonly',
+                         f'type=bind,source={out_dir},target=/work/lis-out'], json.dumps(binds))
+    check('shell mounts: the host banner gains the read-only line',
+          SHELL_RO_BANNER in err.splitlines(), err[-300:])
+    check('shell mounts: -LisPrintArgs creates nothing (no run dir, no lis-out)',
+          not os.path.exists(run_dir) and not os.listdir(work), os.listdir(work))
+    for off in ([], ['-LisWebShell:false']):
+        rest = off + inner[1:]
+        rc, out, err = run_wrapper(['-LisPrintArgs', '-LisWeb'] + rest, wrapper, work)
+        got = docker_args(out) or []
+        name, run_dir, ok = run_name(lis, got)
+        check(f'shell mounts: {" ".join(off) or "no switch"}: the mounts as before (/work '
+              'read-write, no lis-out), no read-only banner line',
+              rc == 0 and got == want_docker(lis, work, name, run_dir, rest)
+              and 'lis-out' not in json.dumps(got) and SHELL_RO_BANNER not in err,
+              f'{rc} {json.dumps(got)}')
+    sub = os.path.join(stub_dir, 'shell')
+    os.makedirs(sub)
+    shutil.copy(os.path.join(stub_dir, 'docker-stub.ps1'), sub)
+    with open(os.path.join(sub, 'mode.txt'), 'w') as f:
+        f.write('ok\n')
+    env = dict(os.environ, LIS_DOCKER_EXE=os.path.join(sub, 'docker-stub.ps1'))
+    calls_file = os.path.join(sub, 'calls.jsonl')
+
+    def launch(extra):
+        if os.path.exists(calls_file):
+            os.remove(calls_file)
+        rc, out, err = run_wrapper(['-LisWeb'] + extra, wrapper, work, env)
+        return rc, out, err, stub_calls(sub)
+
+    rc, out, err, calls = launch(inner)
+    run = calls[1] if len(calls) == 3 else []
+    name, run_dir, _ = run_name(lis, run)
+    check('shell mounts: stub launch creates <work>\\lis-out (empty) and runs the printed line; '
+          'no warning when lis-out is clean; rc = the container\'s (7)',
+          rc == 7 and run == want_docker(lis, work, name, run_dir, inner, shell=True)
+          and os.path.isdir(out_dir) and not os.listdir(out_dir) and os.listdir(work) == ['lis-out']
+          and 'WARNING' not in err, f'{rc} {err[-300:]} {json.dumps(calls)}')
+    def warned(err):
+        return sorted(x for x in err.splitlines() if 'WARNING' in x)
+
+    def plant(lines):
+        with open(os.path.join(sub, 'plant.txt'), 'w') as f:
+            f.write(''.join(x + '\n' for x in lines))
+
+    def lis_out(rel):
+        return 'lis-out\\' + rel
+
+    plant(SHELL_PLANT)
+    rc, out, err, calls = launch(inner)
+    want = sorted(SHELL_WARN.format(lis_out(p)) for p in SHELL_HITS)
+    check('shell mounts: after the run one "created" warning per hit the session left in '
+          'lis-out (every name and extension, any case, 4 deep, hidden), none for a non-hit, '
+          'nothing deleted, rc unchanged',
+          rc == 7 and warned(err) == want
+          and all(os.path.exists(os.path.join(out_dir, p)) for p in SHELL_HITS),
+          '\n'.join(warned(err)) + err[-300:])
+    plant(['d new\\.claude'])
+    rc, out, err, calls = launch(inner)
+    want = sorted([SHELL_HELD.format(lis_out(p)) for p in SHELL_HITS]
+                  + [SHELL_WARN.format(lis_out('new\\.claude'))])
+    check('shell mounts: the next run warns before docker about each earlier hit ("already '
+          'holds"), and after it only about the one it added (no double report)',
+          rc == 7 and warned(err) == want
+          and err.index(SHELL_HELD.format(lis_out('.GIT'))) < err.index(SHELL_WARN.format(
+              lis_out('new\\.claude'))), '\n'.join(warned(err)) + err[-300:])
+    rc, out, err = run_wrapper(['-LisPrintArgs', '-LisWeb'] + inner, wrapper, work)
+    check('shell mounts: -LisPrintArgs scans nothing (no warning with hits in lis-out)',
+          rc == 0 and 'WARNING' not in err, err[-300:])
+    os.remove(os.path.join(sub, 'plant.txt'))
+    shutil.rmtree(out_dir)
+    # The work dir itself is not scanned: only lis-out is.
+    os.makedirs(os.path.join(work, '.git'))
+    with open(os.path.join(work, 'CLAUDE.md'), 'w') as f:
+        f.write('x')
+    rc, out, err, calls = launch(inner)
+    check('shell mounts: a .git and a CLAUDE.md in the work dir (outside lis-out) are not warned about',
+          rc == 7 and 'WARNING' not in err, err[-300:])
+    shutil.rmtree(os.path.join(work, '.git'))
+    os.remove(os.path.join(work, 'CLAUDE.md'))
+    # A failed docker call: the scan runs in the finally block all the same.
+    shutil.rmtree(out_dir)
+    plant(['d t\\.git'])
+    with open(os.path.join(sub, 'mode.txt'), 'w') as f:
+        f.write('throw\n')
+    rc, out, err, calls = launch(inner)
+    with open(os.path.join(sub, 'mode.txt'), 'w') as f:
+        f.write('ok\n')
+    check('shell mounts: when the docker call throws, the post-run warning still prints',
+          rc != 0 and 'docker stub: run failed' in err
+          and warned(err) == [SHELL_WARN.format(lis_out('t\\.git'))], err[-400:])
+    # A junction in lis-out is reported and not followed: the .git behind it is not.
+    shutil.rmtree(out_dir)
+    behind = os.path.join(root, 'behind')
+    os.makedirs(os.path.join(behind, '.git'))
+    plant([f'j j {behind}'])
+    rc, out, err, calls = launch(inner)
+    os.remove(os.path.join(sub, 'plant.txt'))
+    check('shell mounts: a junction the session made in lis-out is warned about by name, '
+          'and the .git behind it is not',
+          rc == 7 and warned(err) == [SHELL_WARN.format(lis_out('j'))], err[-400:])
+    rc, out, err, calls = launch(inner)
+    check('shell mounts: the next run names the junction as already held, nothing after',
+          rc == 7 and warned(err) == [SHELL_HELD.format(lis_out('j'))], err[-400:])
+    os.rmdir(os.path.join(out_dir, 'j'))   # the junction only, never its target
+    # A place the scan cannot list gets one warning, not silence (deny list to Everyone).
+    locked = os.path.join(out_dir, 'locked')
+    os.makedirs(os.path.join(locked, '.git'))
+    subprocess.run(['icacls', locked, '/deny', '*S-1-1-0:(RD)'], capture_output=True, check=True)
+    try:
+        rc, out, err, calls = launch(inner)
+    finally:
+        subprocess.run(['icacls', locked, '/remove:d', '*S-1-1-0'], capture_output=True, check=True)
+    unread = [x for x in warned(err) if x.startswith(SHELL_UNREAD)]
+    check('shell mounts: an unreadable folder in lis-out gets one warning before and one after '
+          'the run, and nothing else',
+          rc == 7 and len(unread) == 2 and warned(err) == unread
+          and all('locked' in x for x in unread), '\n'.join(warned(err)) + err[-300:])
+    rc, out, err, calls = launch(inner[1:])
+    check('shell mounts: without the switch no scan and no warning',
+          rc == 7 and 'WARNING' not in err, err[-300:])
+    shutil.rmtree(out_dir)
+    with open(out_dir, 'w') as f:
+        f.write('a file')
+    refusal = (f"-LisWebShell mounts '{out_dir}' read-write at /work/lis-out, and it is a file, "
+               'junction or symlink. Move it away; the launcher creates the folder.')
+    for how in ('file', 'junction'):
+        if how == 'junction':
+            os.remove(out_dir)
+            target = os.path.join(root, 'elsewhere')
+            os.makedirs(target)
+            subprocess.run(['cmd', '/c', 'mklink', '/J', out_dir, target], capture_output=True,
+                           check=True)
+        for extra in (['-LisPrintArgs'], []):
+            rc, out, err, calls = launch(extra + inner)
+            check(f'shell mounts: lis-out as a {how} is refused before any docker call '
+                  f'({"-LisPrintArgs" if extra else "launch"})',
+                  rc != 0 and not out.strip() and refusal in thrown_text(err) and not calls,
+                  f'{rc} {err[-400:]} {json.dumps(calls)}')
+    os.rmdir(out_dir)   # the junction only, never its target
+    for extra, p in SHELL_PROFILE_REFUSED:
+        rc, out, err, calls = launch(extra)
+        check(f'shell mounts: -LisWeb {" ".join(extra)} is refused before any docker call',
+              rc != 0 and not out.strip() and shell_profile_msg(p) in thrown_text(err)
+              and not calls, f'{rc} {err[-300:]}')
+    rc, out, err, calls = launch(['-LisWebShell', '-LisTask', 'review'])
+    check('shell mounts: -LisWeb -LisWebShell -LisTask review is refused before any docker call',
+          rc != 0 and not out.strip() and SHELL_REVIEW_MSG in thrown_text(err) and not calls,
+          f'{rc} {err[-300:]}')
 
 
 def test_keep_state(root, stub_dir):
@@ -1489,10 +1850,12 @@ def test_inner_key(tmp):
 
 
 def test_inner_ctx():
-    """In the container: -LisWeb without -LisContextTokens gets the server's whole 131072
-    (operator 2026-12-07, web sessions only); an explicit value wins; no -LisWeb, 114688."""
-    for extra, want in ((['-LisWeb'], '131072'), (['-LisWeb', '-LisTask', 'review'], '131072'),
+    """In the container: -LisWeb without -LisContextTokens gets 81920 (operator ruling
+    2026-12-09, web sessions only; 131072 before); an explicit value wins (131072 included);
+    no -LisWeb, 114688."""
+    for extra, want in ((['-LisWeb'], '81920'), (['-LisWeb', '-LisTask', 'review'], '81920'),
                         (['-LisWeb', '-LisContextTokens', '65536'], '65536'),
+                        (['-LisWeb', '-LisContextTokens', '131072'], '131072'),
                         (['-LisWeb', '-LisContextTokens', '114688'], '114688'), ([], '114688')):
         rc, argv, cfg, mcp, out, err = print_args(extra)
         got = ((cfg or {}).get('env') or {}).get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')
@@ -1502,11 +1865,13 @@ def test_inner_ctx():
 
 def test_host_ctx(root):
     """On the host the docker line passes the caller's -LisContextTokens unchanged and adds
-    none, so the container's wrapper applies its -LisWeb default (131072)."""
+    none, so the container's wrapper applies its -LisWeb default (81920)."""
     lis, wrapper, work = make_tree(root)
     for caller, tail in ((['-LisWeb'], ['-LisWeb']),
                          (['-LisWeb', '-LisContextTokens', '65536'],
                           ['-LisWeb', '-LisContextTokens', '65536']),
+                         (['-LisWeb', '-LisContextTokens', '131072'],
+                          ['-LisWeb', '-LisContextTokens', '131072']),
                          # pwsh -File hands -X:N over as '-X' and 'N'
                          (['-LisContextTokens:98304', '-LisWeb'],
                           ['-LisWeb', '-LisContextTokens', '98304'])):
@@ -1558,6 +1923,7 @@ def main():
                   and WRAPPER == '/lis/scripts/claude-local.ps1', WRAPPER)
             test_web_runs()
             test_web_auto()
+            test_web_shell()
             test_statusline()
             test_refusals()
             test_inner_server()
@@ -1622,6 +1988,7 @@ def main():
                     test_no_mouse(os.path.join(tmp, 'no-mouse'))
                     test_start_server(os.path.join(tmp, 'start-server'))
                     test_keep_state(os.path.join(tmp, 'keep-state'), stub_dir)
+                    test_shell_mounts(os.path.join(tmp, 'shell-mounts'), stub_dir)
                     test_host_auto(os.path.join(tmp, 'auto'), stub_dir)
                     test_sweep(os.path.join(tmp, 'sweep'), stub_dir)
                     test_host_ctx(os.path.join(tmp, 'ctx'))

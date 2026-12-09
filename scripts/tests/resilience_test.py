@@ -414,7 +414,7 @@ WEB_DENIES = ['PowerShell', 'mcp__playwright__browser_evaluate',
 GUARD_HOOKS = ['lis-guard.py', 'loop-guard.py', 'repeat-guard.py', 'read-guard.py',
                'compact-brief.py', 'verify-doc.py']
 PROFILE_HOOKS = [([], GUARD_HOOKS), (['-LisTask', 'review'], GUARD_HOOKS),
-                 (['-LisTask', 'edit'], GUARD_HOOKS),
+                 (['-LisTask', 'edit'], GUARD_HOOKS), (['-LisTask', 'build'], GUARD_HOOKS),
                  (['-LisTask', 'longrun'], GUARD_HOOKS + ['facts-inject.py']),
                  (['-LisFull'], GUARD_HOOKS),
                  (['-LisNoLoopGuard'], ['lis-guard.py', 'verify-doc.py']),
@@ -667,13 +667,258 @@ def test_wrapper_web_and_hooks():
           and '--tools' not in argv and '--append-system-prompt' not in argv, f'{rc} {argv}')
 
 
-# -LisContextTokens default (operator 2026-12-07): 131072 with -LisWeb, 114688 without; an
-# explicit value always wins. The caller's arguments -> the value after the wrapper's parse.
-CTX_CASES = [([], 114688), (['-LisWeb'], 131072), (['-LisWeb:true'], 131072),
+# -LisTask build: a task that makes something new in one new folder. The edit tool set and
+# settings, its own policy block and verifier line, and the refusals edit has.
+BUILD_POLICY = (
+    ' Task profile: build, set by the person who launched this session; you cannot change it.'
+    ' The task is to make something new: create the files it needs, all inside one new folder'
+    ' under the working directory, and change no file outside that folder. Work in this order.'
+    ' 1 Research, only when the task needs facts from the web and you have web tools (with'
+    ' none, skip to step 2 and work from what the task and the local files give you): keep to'
+    ' about 20 web searches and 20 page reads, each read with max_tokens 6000 or less; nothing'
+    ' counts them for you, so count them yourself. After every few results append the facts'
+    ' you will use, each with its source URL, to notes.md in that folder (append, never'
+    ' rewrite). 2 Build: straight after the research'
+    ' write a first complete, working version of the main deliverable, before any polishing or'
+    ' further checks; keep each Write under about 400 lines, put data in separate files, and'
+    ' grow a large file with Edit. 3 Check: run each check once; a check that passed is done,'
+    ' so do not run it again unless a file it reads has changed. 4 Report: end with a short'
+    ' Markdown report: every file you created, how to open or run the result, and what is'
+    ' UNVERIFIED. A missing deliverable is the one failure that cannot be fixed later: when'
+    ' you notice you are repeating checks or searches, stop and write the deliverable. After a'
+    ' compaction, read notes.md first. Never ask for more tools or permissions, and never work'
+    ' around a denial.')
+LEAN_TOOLS = 'Bash,Read,Edit,Write,Glob,Grep,Skill'
+BUILD_BANNER = [f'claude-local: profile: build   tools: {LEAN_TOOLS}   guard: on',
+                'claude-local: rules added: none',
+                '  git status --porcelain   # expect only the new folder']
+BUILD_REFUSED = [(['-LisFull'], '-LisTask cannot be combined with -LisFull'),
+                 (['-LisNoGuard'], '-LisTask cannot be combined with -LisNoGuard'),
+                 (['-LisRelaunchMax', '1'], 'needs -LisTask longrun'),
+                 (['--tools', 'Bash'], '-LisTask build fixes tools, policy and permissions'),
+                 (['--append-system-prompt', 'x'], '-LisTask build fixes tools'),
+                 (['--allowedTools', 'Bash'], '-LisTask build fixes tools'),
+                 (['--add-dir', 'x'], '-LisTask build fixes tools')]
+
+
+def norm_settings(argv, cfg):
+    """A claude line (policy left out) and settings without the per-run pid, stamp and
+    start time, for comparing two -LisPrintArgs runs."""
+    argv = [a for a in (argv or []) if 'Task profile:' not in a]
+    c = json.loads(json.dumps(cfg or {}))
+    c.get('env', {}).pop('LIS_SESSION_START', None)
+    s = json.dumps([argv, c])
+    return re.sub(r'(lis-(?:hooks|settings|mcp)-)[\d-]+', r'\1N', s)
+
+
+def test_build_profile():
+    """-LisTask build under -LisPrintArgs: accepted in any case and form, the edit tool set
+    and settings, the build policy block once, the banner and verifier line; the refusals
+    edit has; an unknown or missing value names the four profiles."""
+    rc, argv_e, cfg_e, _, _ = print_args(['-LisTask', 'edit'])
+    for args in (['-LisTask', 'build'], ['-LisTask:build'], ['-LisTask', 'BUILD']):
+        name = ' '.join(args)
+        rc, argv, cfg, out, err = print_args(args)
+        argv = argv or []
+        pol = argv[argv.index('--append-system-prompt') + 1] if '--append-system-prompt' in argv else ''
+        check(f'build {name}: accepted, --tools is the edit set',
+              rc == 0 and '--tools' in argv and argv[argv.index('--tools') + 1] == LEAN_TOOLS,
+              f'{rc} {argv} {err}')
+        check(f'build {name}: the policy ends with the build block, the only profile block',
+              pol.endswith(BUILD_POLICY) and pol.count('Task profile:') == 1, pol[-600:])
+        lines = err.splitlines()
+        check(f'build {name}: banner names the profile, no added rule, the verifier line',
+              all(b in lines for b in BUILD_BANNER) and 'relaunch:' not in err
+              and 'facts inject log' not in err, err)
+        check(f'build {name}: claude line and settings equal edit\'s (policy aside)',
+              cfg is not None and norm_settings(argv, cfg) == norm_settings(argv_e, cfg_e),
+              norm_settings(argv, cfg)[:300])
+    for extra, why in BUILD_REFUSED:
+        rc, argv, cfg, out, err = print_args(['-LisTask', 'build'] + extra)
+        check(f'build refused: {" ".join(extra)}',
+              rc != 0 and cfg is None and not out.strip() and why in err
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    rc, argv, cfg, out, err = print_args(['-LisTask', 'deploy'])
+    check('build: an unknown -LisTask value names the four profiles',
+          rc != 0 and cfg is None
+          and "-LisTask value 'deploy' is not review, edit, build or longrun." in err, err)
+    rc, argv, cfg, out, err = print_args(['-LisTask'])
+    check('build: a missing -LisTask value names the four profiles',
+          rc != 0 and cfg is None
+          and '-LisTask needs a value (review, edit, build or longrun).' in err, err)
+
+
+# -LisWebShell (operator ruling 2026-12-09): refused without -LisWeb before any output; the
+# in-container settings and banner are lisweb_test.py's, and here the two wrapper statements
+# that make them, taken by AST and run with stub values (the host has no container).
+SHELL_RULES = ['Bash(curl *)', 'Bash(python3 *)']
+# Ask rules the switch drops: the "Bash(curl " and "Bash(python3 " prefixes and the bare
+# forms, case-sensitive, except the two curl config-file rules (-K, --config), which stay.
+# The stub ask list is the committed one plus edge cases that stay.
+SHELL_ASK_KEEP = ('Bash(curl * -K*)', 'Bash(curl *--config*)')
+SHELL_ASK_EDGES = ['Bash(curl)', 'Bash(python3 *)', 'Bash(python3)', 'Bash(curlx *)',
+                   'Bash(Curl -d*)', 'Bash(python3x)', 'Bash(python *)', 'Edit(**/.curlrc)']
+
+
+def shell_ask_kept(ask):
+    return [x for x in ask if x in SHELL_ASK_KEEP
+            or not (x.startswith(('Bash(curl ', 'Bash(python3 ')) or x in ('Bash(curl)', 'Bash(python3)'))]
+SHELL_BANNER = ('claude-local: web shell: curl, python3 allowed without a prompt '
+                '(-LisWebShell; operator ruling 2026-12-09)')
+SHELL_REFUSED = [['-LisWebShell'], ['-LisWebShell:true'], ['-LisWebShell', '-p', 'x'],
+                 ['-LisTask', 'build', '-LisWebShell'], ['-LisWebShell', '-LisTask', 'longrun', '-p', 'x']]
+# Refused with -LisTask review (the profile changes no file), host side, before any output.
+SHELL_REVIEW_REFUSED = [['-LisWeb', '-LisWebShell', '-LisTask', 'review'],
+                        ['-LisWeb', '-LisTask:review', '-LisWebShell:true', '-p', 'x'],
+                        ['-LisWeb', '-LisTerminal', '-LisTask', 'review', '-LisWebShell']]
+SHELL_REVIEW_MSG = ('-LisWebShell cannot be combined with -LisTask review: the review profile '
+                    'changes no file, and curl -o or a python3 script would.')
+# Refused with -LisTask edit or longrun: /work is read-only under the switch (round 4).
+SHELL_PROFILE_REFUSED = [(['-LisWeb', '-LisWebShell', '-LisTask', 'edit'], 'edit'),
+                         (['-LisWeb', '-LisTask', 'longrun', '-LisWebShell', '-p', 'x'], 'longrun'),
+                         (['-LisWeb', '-LisTask:edit', '-LisWebShell:true', '-p', 'x'], 'edit')]
+
+
+def shell_profile_msg(p):
+    return (f'-LisWebShell cannot be combined with -LisTask {p}: /work is read-only under the '
+            f'switch, and the {p} profile changes files there. Use -LisTask build (it writes '
+            'under /work/lis-out) or no -LisTask.')
+
+
+SHELL_RO_BANNER = 'claude-local: web shell: /work is read-only; write under /work/lis-out'
+SHELL_POLICY = (' This session can write only under /work/lis-out; the rest of /work is '
+                'read-only. Create every file there.')
+SHELL_POLICY_BUILD = ' The one new folder of the build profile goes under /work/lis-out.'
+# A seeded deny list: the switch must leave it as it is without the switch.
+SHELL_DENY_SEED = ['Bash(rm -rf /*)', 'Read(//x/**)', 'Edit(**/.claude/settings*.json)']
+
+
+def thrown_text(err):
+    """A throw's message as pwsh prints it: the text after each message line's '|', ANSI
+    stripped, wrapped lines joined with one space (as lisweb_test.thrown_text)."""
+    err = re.sub(r'\x1b\[[0-9;]*m', '', err)
+    return ' '.join(ln.split('|', 1)[1].strip() for ln in err.splitlines()
+                    if ln.lstrip().startswith('|'))
+
+
+def test_web_shell():
+    for args in SHELL_REFUSED:
+        rc, argv, cfg, out, err = print_args(args)
+        check(f'shell refused without -LisWeb: {" ".join(args)}',
+              rc != 0 and cfg is None and not out.strip() and '-LisWebShell needs -LisWeb' in err
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for args in SHELL_REVIEW_REFUSED:
+        rc, argv, cfg, out, err = print_args(args)
+        check(f'shell refused with -LisTask review: {" ".join(args)}',
+              rc != 0 and cfg is None and not out.strip() and SHELL_REVIEW_MSG in thrown_text(err)
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    for args, p in SHELL_PROFILE_REFUSED:
+        rc, argv, cfg, out, err = print_args(args)
+        check(f'shell refused with -LisTask {p}: {" ".join(args)}',
+              rc != 0 and cfg is None and not out.strip()
+              and shell_profile_msg(p) in thrown_text(err)
+              and 'claude-local:' not in err, f'{rc} {out}{err}')
+    rc0, argv0, cfg0, _, _ = print_args(['-LisTask', 'build'])
+    rc, argv, cfg, out, err = print_args(['-LisTask', 'build', '-LisWebShell:false'])
+    check('shell: -LisWebShell:false without -LisWeb equals absent',
+          rc == 0 and cfg is not None and norm_settings(argv, cfg) == norm_settings(argv0, cfg0)
+          and 'web shell' not in err, f'{rc} {err}')
+    w = WRAPPER.replace("'", "''")
+    with open(os.path.join(REPO, 'config', 'claude-settings.json'), encoding='utf-8') as f:
+        ask_in = json.load(f)['permissions']['ask'] + SHELL_ASK_EDGES
+    ask_json = json.dumps(ask_in).replace("'", "''")
+    deny_json = json.dumps(SHELL_DENY_SEED).replace("'", "''")
+    rc, out, err = pwsh(
+        f"$askIn = @(ConvertFrom-Json '{ask_json}'); $denyIn = @(ConvertFrom-Json '{deny_json}'); "
+        f"$a = [Management.Automation.Language.Parser]::ParseFile('{w}', [ref]$null, [ref]$null); "
+        "$web = @($a.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and "
+        "$n.Extent.Text.StartsWith('if ($LisWeb) {') -and "
+        "$n.Extent.Text.Contains(\"`$cfg.permissions['allow']\") }, $true)); "
+        "$fn = @($a.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] "
+        "-and $n.Name -eq 'Write-LisBanner' }, $true)); "
+        "$pol = @($a.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and "
+        "$n.Extent.Text.StartsWith('if ($LisWeb) {') -and $n.Extent.Text.Contains('$policy +=') }, $true)); "
+        "if ($web.Count -ne 1 -or $fn.Count -ne 1 -or $pol.Count -ne 1) { "
+        "\"NOT FOUND $($web.Count) $($fn.Count) $($pol.Count)\"; exit 1 }; "
+        "$LisWeb = $true; foreach ($LisWebShell in $false, $true) { foreach ($LisTask in '', 'build') { $policy = ''; "
+        ". ([scriptblock]::Create($pol[0].Extent.Text)); "
+        "\"POLICY $LisWebShell/$LisTask \" + (ConvertTo-Json -Compress -InputObject $policy) } }; "
+        ". ([scriptblock]::Create($fn[0].Extent.Text)); "
+        "$LisWeb = $true; $LisWebAuto = $false; $webTools = @('mcp__lis-web__web_read'); "
+        "$repoRule = '//z/r'; $autoMode = @{}; $hookCopies = @{}; $userScope = $null; "
+        "$inContainer = $true; $baseUrl = 'u'; $lisWebServer = 's'; $webLog = 'l'; $LisTask = $null; "
+        "foreach ($LisWebShell in $false, $true) { "
+        "$cfg = @{ permissions = @{ allow = @('Bash(ls*)'); deny = $denyIn; ask = $askIn } }; "
+        ". ([scriptblock]::Create($web[0].Extent.Text)); "
+        "\"ALLOW $LisWebShell \" + (ConvertTo-Json -Compress -InputObject @($cfg.permissions['allow'])); "
+        "\"ASK $LisWebShell \" + (ConvertTo-Json -Compress -InputObject @($cfg.permissions['ask'])); "
+        "\"MODE $LisWebShell \" + $cfg.permissions['defaultMode']; "
+        "\"DENY $LisWebShell \" + (ConvertTo-Json -Compress -InputObject @($cfg.permissions['deny'])); "
+        "$sw = [IO.StringWriter]::new(); $old = [Console]::Error; [Console]::SetError($sw); "
+        "try { Write-LisBanner } finally { [Console]::SetError($old) }; "
+        "\"BANNER $LisWebShell \" + (ConvertTo-Json -Compress -InputObject @($sw.ToString() -split \"`r?`n\")) }")
+    got = {}
+    for line in out.splitlines():
+        k, _, v = line.partition(' ')
+        if k in ('ALLOW', 'ASK', 'MODE', 'DENY', 'BANNER', 'POLICY'):
+            on, _, rest = v.partition(' ')
+            got[k, on] = rest
+    check('shell: the settings block, the policy block and Write-LisBanner are found by AST',
+          rc == 0 and len(got) == 14, out + err)
+    if len(got) != 14:
+        return
+    pol = {k[1]: json.loads(v) for k, v in got.items() if k[0] == 'POLICY'}
+    check('shell: the policy gains the lis-out sentence only with -LisWebShell, after the web '
+          'sentence; with build also the folder sentence',
+          pol['False/'] == pol['False/build'] and SHELL_POLICY not in pol['False/']
+          and pol['True/'] == pol['False/'] + SHELL_POLICY
+          and pol['True/build'] == pol['False/'] + SHELL_POLICY + SHELL_POLICY_BUILD
+          and pol['False/'].startswith(' Web results'), json.dumps(pol)[:400])
+    kept = shell_ask_kept(ask_in)
+    check('shell: with -LisWebShell no ask rule starts with Bash(curl or Bash(python3 , every '
+          'other ask rule kept in order, the committed curl rows among the removed',
+          json.loads(got['ASK', 'True']) == kept and len(ask_in) - len(kept) >= 4
+          and 'Bash(curl * -o*)' not in kept and 'Bash(rm -r*)' in kept
+          and all(x in kept for x in SHELL_ASK_KEEP)
+          and all(x in kept for x in ('Bash(curlx *)', 'Bash(Curl -d*)', 'Bash(python3x)',
+                                      'Bash(python *)', 'Edit(**/.curlrc)')),
+          got['ASK', 'True'][:300])
+    check('shell: with -LisWebShell the curl -K and --config ask rules stay, in place',
+          [x for x in json.loads(got['ASK', 'True']) if x in SHELL_ASK_KEEP]
+          == [x for x in ask_in if x in SHELL_ASK_KEEP] and len(SHELL_ASK_KEEP) == 2
+          and all(x in ask_in for x in SHELL_ASK_KEEP), got['ASK', 'True'][:300])
+    check('shell: the deny list is the same with and without -LisWebShell, the seed first',
+          json.loads(got['DENY', 'True']) == json.loads(got['DENY', 'False'])
+          and json.loads(got['DENY', 'True'])[:len(SHELL_DENY_SEED)] == SHELL_DENY_SEED,
+          got['DENY', 'True'][:300])
+    check('shell: without -LisWebShell the ask list is unchanged',
+          json.loads(got['ASK', 'False']) == ask_in, got['ASK', 'False'][:300])
+    check('shell: the settings block appends exactly the two rules with -LisWebShell, after '
+          'the web tools',
+          json.loads(got['ALLOW', 'True']) == ['Bash(ls*)', 'mcp__lis-web__web_read'] + SHELL_RULES,
+          got['ALLOW', 'True'])
+    check('shell: neither rule without -LisWebShell',
+          json.loads(got['ALLOW', 'False']) == ['Bash(ls*)', 'mcp__lis-web__web_read'],
+          got['ALLOW', 'False'])
+    check('shell: defaultMode stays default either way',
+          got['MODE', 'True'] == got['MODE', 'False'] == 'default', got)
+    check('shell: the two banner lines only with -LisWebShell',
+          SHELL_BANNER in json.loads(got['BANNER', 'True'])
+          and SHELL_RO_BANNER in json.loads(got['BANNER', 'True'])
+          and SHELL_BANNER not in json.loads(got['BANNER', 'False'])
+          and SHELL_RO_BANNER not in json.loads(got['BANNER', 'False']), got['BANNER', 'True'])
+
+
+# -LisContextTokens default: 81920 with -LisWeb (operator ruling 2026-12-09; 131072 from
+# 2026-12-07), 114688 without; an explicit value always wins (131072, the earlier web
+# default, included). The caller's arguments -> the value after the wrapper's parse.
+CTX_CASES = [([], 114688), (['-LisWeb'], 81920), (['-LisWeb:true'], 81920),
              (['-LisWeb:false'], 114688), (['-LisContextTokens', '65536'], 65536),
              (['-LisWeb', '-LisContextTokens', '65536'], 65536),
              (['-LisContextTokens:98304', '-LisWeb'], 98304),
-             (['-LisWeb', '-LisContextTokens', '114688'], 114688)]
+             (['-LisWeb', '-LisContextTokens', '114688'], 114688),
+             (['-LisWeb', '-LisContextTokens', '131072'], 131072),
+             (['-LisContextTokens:131072', '-LisWeb:true'], 131072)]
 
 
 def test_context_tokens():
@@ -1549,6 +1794,8 @@ def main():
         test_wrapper(port)
         test_wrapper_rules()
         test_wrapper_web_and_hooks()
+        test_build_profile()
+        test_web_shell()
         test_context_tokens()
         test_guard_copy()
         test_hook_python()

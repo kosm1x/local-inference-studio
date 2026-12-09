@@ -139,7 +139,7 @@ the template automatically for files under `models/qwen3.8-27b-uncensored` and
 `models/qwen3.8-27b-gsq-rco`; MTP is added for the fallback file only at `-Ctx`
 65536 or below (`-NoMtp` turns it off); without the template Claude Code
 gets HTTP 500 ("System message must be at the beginning."). `claude-local.ps1` sets
-Claude Code's context window to 114688, or 131072 in `-LisWeb` sessions (docs/SETUP.md),
+Claude Code's context window to 114688, or 81920 in `-LisWeb` sessions (docs/SETUP.md),
 and (ruling 13) starts every session with the lean set:
 `--tools Bash,Read,Edit,Write,Glob,Grep,Skill`, no MCP servers and a
 one-model policy appended to the system prompt (plus evidence rules and a machine-survey
@@ -239,9 +239,9 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
   claim per session by default) against the repo and the harness prints an honest
   count (docs/SETUP.md step 8)
 - [scripts/claude-local.ps1](scripts/claude-local.ps1) task profiles
-  (`-LisTask review|edit|longrun`) set the tools, policy, rules and the checks you run
-  at the end; `-LisPrintArgs` prints the claude arguments and settings JSON without
-  launching (docs/SETUP.md step 8)
+  (`-LisTask review|edit|build|longrun`) set the tools, policy, rules and the checks
+  you run at the end; `-LisPrintArgs` prints the claude arguments and settings JSON
+  without launching (docs/SETUP.md step 8)
 - [scripts/web-image.ps1](scripts/web-image.ps1) - builds the `lis-web:2.1.318` image
   from `container/Dockerfile` (context: this repo, `.dockerignore` applied; it copies
   in only `web/`) that `claude-local.ps1 -LisWeb` runs web sessions in (operator-run;

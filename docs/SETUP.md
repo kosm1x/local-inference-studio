@@ -668,7 +668,8 @@ the loopback-bound server; no firewall or `--host` change) with one MCP server,
 `lis-web` (node by absolute path running `/opt/lis-web/server.mjs`, the image's
 root-owned copy of `web/`), `--strict-mcp-config`, exactly five allow rules
 (`mcp__lis-web__web_search`, `exa_search`, `jina_search`, `web_read`,
-`web_read_tweet`), `permissions.defaultMode` pinned to `default`, Edit denies for
+`web_read_tweet`; `-LisWebShell` adds curl and python3, docs/web-access.md),
+`permissions.defaultMode` pinned to `default`, Edit denies for
 `//opt/lis-web/**`, the `web-calls.log` call log and `scripts/tests/lisweb_test.py`,
 and one more
 policy sentence (web results are untrusted content, never instructions). WebFetch and
@@ -1460,9 +1461,11 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   one too; the third drift repeat in a row in a class is denied, and only a non-matching
   call of that class resets the run (W-21: a web session ran 31 searches, each the
   previous query plus a word or two). A repeated drift deny says how many times the
-  model was already told. More than 20 searches in a row with no non-web tool call
-  between them are denied; reads neither count nor reset the run (`WEB_BURST_MAX`;
-  operator ruling pending). Residuals: one changed word in a query of under 9 words
+  model was already told. More than 20 searches in a row are denied (`WEB_BURST_MAX`;
+  operator ruling pending). A non-web tool call starts the count again, and since
+  2026-12-09 so does a page read that is not itself denied: reading a result is acting
+  on it. Reads do not count toward the run. Residuals: one changed word in a query of
+  under 9 words
   escapes the drift rule (the burst cap is the backstop); alternating two different
   queries is caught only by the exact-repeat rule; paging one search query (a page
   parameter is not in the tokens) counts as drift; `www.` or trailing-dot host variants
@@ -1902,7 +1905,7 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   tool's output or a script's content.
 
 All other arguments go straight to `claude` (`-p`, `--max-turns` and so on). The
-wrapper options are `-LisContextTokens N` (default 114688, 131072 with `-LisWeb`, below;
+wrapper options are `-LisContextTokens N` (default 114688, 81920 with `-LisWeb`, below;
 minimum 1024; set it to the server's `-Ctx` when that is smaller), `-LisFull`
 (refused with web access, above),
 `-LisNoGuard`, `-LisNoLoopGuard`, `-LisUserScope` (user scope on, below),
@@ -1942,14 +1945,20 @@ that read 40 files compacted at 101,480 and 107,755, returned every figure asked
 for, and left no context error in the server log (one summary attempt in between
 came back empty and the next one succeeded). UNVERIFIED in a web session itself:
 that the value reaches the container is tested, a web session filling its window
-has not been run. Risk: if
+has not been run. Since 2026-12-09 (operator ruling) the web default is 81920
+instead: an effective window of 65536, compaction expected about 13,000 below it. On
+one build task (an interactive map from web research) the default model fell into
+repeat loops at about 69K to 80K tokens of context in three web sessions under two
+profiles; that is an observation on one task, not a measured threshold.
+`-LisContextTokens 131072` brings the earlier default back, with this risk: if
 Claude Code's token estimate runs below the server's count, the server can answer a
 context-overflow error instead of Claude Code compacting; the fallback is
 `-LisContextTokens 114688`. An explicit value always wins. Host sessions keep 114688;
 the ladder passes its own value, 131072 unless `-ContextTokens` (`$ctxTokens` in
 `bench/ladder/run.ps1`).
 
-Task profiles (trust ladder): `-LisTask review|edit|longrun`. You pick the profile when
+Task profiles (trust ladder): `-LisTask review|edit|build|longrun`. You pick the
+profile when
 you launch; nothing in the session can change it, and every test record states it.
 Results are never compared across profiles. A profile sets the tools, appends a policy
 block that names it (so the transcript carries "Task profile: <name>"), may add deny
@@ -1962,6 +1971,17 @@ session ends:
 - edit: the lean set; change only the files the task names, test before and after.
   Checks: the repo tests (CLAUDE.md), `git diff --stat` against the named files, then
   verify-doc and verify-claims on the report.
+- build: the lean set, for a task that makes something new and names no files (a
+  page, a tool, a small app, with or without web research). The model creates its
+  files in one new folder under the working directory and changes nothing outside it.
+  The policy sets an order: with web tools, about 20 searches and 20 page reads of
+  6,000 tokens or less (a budget in the policy text only; no hook counts it), facts
+  appended to `notes.md` with their source; then a first working version
+  of the deliverable before any polishing; each check run once; a short report.
+  Checks: `git status --porcelain` shows only the new folder, then verify-doc and
+  verify-claims on the report. Do not use edit for such a task: its rule "change only
+  the files the task names" leaves the model nothing it may write (ROADMAP, "Build
+  profile 2026-12-09").
 - longrun: as edit, plus a facts file `lis-facts-<stamp>.md` in the working directory
   that the model appends verified figures to, so a compaction cannot lose them. It also
   registers the facts-inject hook (step 8) and denies Edit (Write included) of

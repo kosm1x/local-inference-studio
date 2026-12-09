@@ -599,7 +599,8 @@ Batches (IDs in the ledger):
   overlap at Jaccard 0.8 or more with, the previous search as a drift repeat, and a read
   of the same page as the previous read likewise; the third drift repeat in a row is
   denied, with an escalating reason. It also denies a 21st search in a row with no
-  non-web tool between them (`WEB_BURST_MAX = 20`, operator ruling pending). Fed through
+  non-web tool between them (`WEB_BURST_MAX = 20`, operator ruling pending; since
+  2026-12-09 an allowed page read also starts the count again). Fed through
   the rule, the incident session's 31-search run gets its first deny at search 8 and 17
   denies in all (1 before, at search 31). loop-guard_test 140/140 (69 before); 16 mutants
   go red; the replay is unchanged. UNVERIFIED live until a web session hits it.
@@ -2201,6 +2202,57 @@ transcript): automatic compactions at 102,228, 101,668 and 101,778 tokens, takin
 229 s and 141 s, with no server context error. This is the web session that `db1ff83`
 left unrun. In the same session the loop guard did not catch many Reads of one file at
 different offsets, which is what the read guard above is for.
+
+Build profile 2026-12-09 (BUILT, operator request; headless replays below). Case: one
+lis-web session, `-LisTask edit`, asked for an
+interactive three.js map built from web research. Read from its transcript: 196 tool
+calls, no text reply, no app file written. The edit policy says "change only the files
+the task names" and "run the test before and after"; the task names no files. After
+the research the model wrote 18 small check scripts and re-ran them in about 30 calls
+of changing combinations until the loop guard ended the turn (stop at 4). Of 27 errors, 16
+were exact-repeat denies (correct), 3 were the search burst cap, 3 were lis-guard (two
+inline `python3 -c`, one `$(...)` in a curl loop; the model adapted in one call each)
+and 5 came from web sites or curl. The burst denies were false: the model had been
+reading result pages between searches, and a read did not start the count again. Page
+reads of 15,000 to 20,000 tokens each took the context to about 80,000 tokens before
+any file was written; the first compaction came at 16 minutes.
+
+Changes: `-LisTask build` (SETUP step 8) for tasks that make something new, with an
+order in the policy (bounded research into `notes.md`, deliverable first, each check
+once, report); an allowed page read now starts the search burst count again. No
+threshold changed and both lis-guard rules stay. The research budget is policy text
+only: with the read reset, no hook caps a session that alternates searches and reads
+(before, any non-web call already reset the count). Limits: the in-container half of
+`lisweb_test.py` was not run for build; the loop of changing combinations of the same
+checks is still caught only when a call repeats exactly.
+
+Headless replays 2026-12-09 (same task, `-LisWeb -LisWebShell -LisTask build
+--permission-mode acceptEdits -p`; `-LisWebShell` is new, docs/web-access.md):
+
+| run | web default | result |
+|---|---|---|
+| 1 | 131072 | no app: 51 searches, 32 reads, no `notes.md`, loop guard ended the turn |
+| 2 | 81920 | app written (page, 6 modules, data, notes, report) in 10 min, 126 turns |
+
+Run 1 ignored the research budget and from about 70,000 tokens repeated the same two
+searches, one curl and one denied `node -e` until the stop. With the operator's
+session (about 80,000 and 69,000) that is three onsets of repeat loops in the same
+range on this task under two profiles, so the profile was not the whole cause. Run 2
+used the new web default of 81920 (operator ruling 2026-12-09, SETUP section 8): 6
+searches, 3 reads, context peak 53,656, three compactions at 52,584 to 53,656, no
+loop guard stop. One run each, so the window as the cause is likely, not proved.
+UNVERIFIED: that the map renders in a browser (the modules parse and their imports
+resolve; nobody opened the page). Run 2 predates the read-only work directory of
+`-LisWebShell`; a short headless run with it passed.
+
+Open after the `-LisWebShell` audits (five rounds; the last PASS WITH WARNINGS):
+- three test mutants survive: a scan depth limit of 4 or more, a file symlink in
+  `lis-out` (only a junction is planted), a case-sensitive compare of earlier hits;
+- the in-container half of `lisweb_test.py` was not run for the switch;
+- 2 of 4 container launches late on 2026-12-09 stopped at the start check with
+  "Network is unreachable" for `host.docker.internal:8080` while the server was
+  healthy; each worked on the next try. Not diagnosed (the name resolves to an
+  IPv6 address in the container).
 
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must

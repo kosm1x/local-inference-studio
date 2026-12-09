@@ -335,6 +335,51 @@ to `auto` and adds the banner line `auto mode: ON (-LisWebAuto; ledger S-B2 reop
 the operator)`; it needs `-LisWeb` and refuses `-p`, `--print` and `--output-format`.
 The two refusals above stay, so the settings file is the one path to auto at launch.
 
+`-LisWebShell` (operator ruling 2026-12-09, BUILT the same day) lets a web session run
+curl and python3 without a prompt, so an unattended `-p` run can download a file and
+run a script it wrote. It needs `-LisWeb`, is off by default and works with `-p`.
+
+- Rules: for that run it adds two allow rules, `Bash(curl *)` and `Bash(python3 *)`,
+  and removes 32 of the 34 ask rules that start with `Bash(curl ` (an ask rule
+  outranks an allow rule, and under `-p` an ask is a refusal). `curl -K` and
+  `--config` still ask. Deny rules, the `defaultMode` pin and the hooks are
+  unchanged; lis-guard still denies an upload to a non-loopback host, a `$(...)` in
+  a network command, a key variable in a URL or header, an environment dump and
+  inline code.
+- Containment: code run this way is not judged line by line, so the mounts are the
+  control. Under the switch the work directory is mounted read-only at `/work` and
+  one folder, `lis-out` in the work directory (created at launch), is mounted
+  read-write at `/work/lis-out`. The session is told so in its policy text and in
+  the banner.
+- Why not read-only mounts over `.claude` and `.git` alone: tried first and proved
+  wrong in a throwaway container. The work directory is a case-insensitive Windows
+  folder, so a write to `/work/.CLAUDE/settings.json` passed the read-only mount on
+  `/work/.claude` and changed the host file, and `git init /work` made a `.git`. A
+  later host session in that folder would have loaded those settings.
+- Proved live with the final layout (throwaway container, same two mounts): writes
+  were refused to `/work/.claude`, to case variants of it and of `lis-out`, to
+  existing and new files in `/work`, through `lis-out/..` and through a symlink made
+  in `lis-out`; `git init /work`, moving `lis-out` and removing `.claude` failed. A
+  headless run then downloaded a file with `curl -o` and ran a script it wrote, both
+  under `/work/lis-out`, with no prompt and no denial.
+- Refused with `-LisTask review`, `edit` and `longrun` (they change or must not
+  change files in `/work`); it works with `-LisTask build` or no profile.
+- The launcher scans `lis-out` before and after the run and prints one warning per
+  entry named `.claude`, `.git`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or
+  `desktop.ini`, per `.lnk`, `.url`, `.scf` or `.library-ms` file, and per link or
+  junction (never followed). Before the run it says what an earlier run left there,
+  since this session can read it; after the run it names what this session created.
+  Nothing is deleted. Treat the whole folder as untrusted: look at it before a
+  session reads files there, before you run git there or open it in Explorer.
+- Residuals the operator accepted (an egress filter was offered and declined): a
+  script can send out what the session can read, its environment included (the
+  local server key and the search keys); the container reaches the internet, the
+  host through `host.docker.internal` and probably the LAN (not probed); the
+  session can rewrite its own per-run logs and transcripts (`web-calls.log`
+  included; the Edit deny does not bind a script), so the readout of such a run is
+  the session's own account; with `-LisKeepState` the same holds for the saved
+  transcripts.
+
 Live behaviour of the rule block is UNVERIFIED until the operator's first web session
 that shows it in effect. That Claude Code applies `autoMode` from a `--settings` file is
 UNVERIFIED too: no document in this repo shows it (the changelog line S-O3 relies on

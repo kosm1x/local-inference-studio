@@ -63,9 +63,6 @@
   run through the hook (a settings deny beats a hook allow: read `toolDenialKind`).
 
 ## 2026-10-25 to 11-07 - recon runs, lis-guard audits, MTP A/B, hook copies, lis-web
-- **Mistake:** `$s` overwrote `$S` (PowerShell ignores case); a size cap answered `allow`
-  (a cap = no decision); a grader overruled from the report; a stub built from the
-  brief, not real data.
 - **Mistake:** missed NTFS tunneling (recreate in 15 s keeps birthtime) -> judge birth
   AND mtime, the command's writers and all groupings; grep `[WARN]` before LANDED;
   prove "next start" by restart logs, not `/health`.
@@ -142,9 +139,12 @@
   brief, list every hook on the same event and run the design through all of them.
 - **Better:** an audit of a deny rule searches call sequences through ALL real hooks
   against a model of what the agent holds; a replay of one hook alone missed it.
-- **Avoid:** quoting a research agent's saving from its worst sessions (10 to 21 %):
-  the replay over all 492 sessions gave 1.9 %. Replay before promising a gain.
 - **Mistake:** a bench at empty context said MTP +19 %; at 104K it was -6 % -> measure
   speed features at the depth sessions run at (15K to 104K), not only `bench/run.ps1`.
 - **Avoid:** a live hook proof where the model batches both calls (nothing recorded
   yet): tell it to wait for each result; short ids like `nc` in tests trip lis-guard.
+## 2026-12-09 - a web session that never wrote its deliverable (build profile)
+- **Mistake:** blamed the `edit` profile for a failed session; the replay under build
+  failed too and 81920 fixed it -> replay before naming a cause or a gain.
+- **Avoid:** a read-only mount over a name in a writable Windows bind: `/work/.CLAUDE`
+  writes through. Make the outer mount the read-only one.

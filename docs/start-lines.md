@@ -187,7 +187,7 @@ back unless `-LisFull` or `-LisUserScope` loads it.
 
 - Use when: measuring a profile under frequent compaction, or faster turns on a huge
   repo when detail may be lost.
-- What: lowers the autocompact window from the default 114688 (131072 with `-LisWeb`);
+- What: lowers the autocompact window from the default 114688 (81920 with `-LisWeb`);
   the value is written into the per-run settings env as well.
 - Cons: more compactions; pair with longrun if the figures matter.
 
@@ -224,6 +224,24 @@ back unless `-LisFull` or `-LisUserScope` loads it.
 - Cons: Claude Code's fullscreen renderer (its own scrolling, flicker-free redraw) is
   off; scrolling is the terminal's scrollback.
 - Refused without `-LisWeb` and inside the container. Off by default.
+
+### `-LisWebShell` (modifier, web lines only)
+
+- Use when: an unattended web run (`-LisWeb ... -p`) must download files with curl or
+  run python3 scripts it wrote, for example a `-LisTask build` task.
+- What: allows `Bash(curl *)` and `Bash(python3 *)` and removes the curl ask rules
+  (`-K` and `--config` still ask). The work directory becomes read-only for the
+  session; it writes only under `lis-out` in it (`/work/lis-out`), created at launch.
+  Before and after the run the launcher warns about settings, git, instruction and
+  shortcut files and links found in `lis-out` (list in docs/web-access.md).
+  lis-guard's denials stay.
+- Refused without `-LisWeb` and with `-LisTask review`, `edit` or `longrun`. Off by
+  default.
+- Cons: nobody reads the commands, and a script can send out what the session can
+  read (docs/web-access.md, `-LisWebShell`). The session cannot change existing
+  files of the work directory. Treat `lis-out` as untrusted.
+- Line: `pwsh scripts/claude-local.ps1 -LisWeb -LisWebShell -LisTask build
+  --permission-mode acceptEdits -p "<task>"`, run from the work directory.
 
 ### `-LisWebAuto` (modifier, web lines only)
 
@@ -281,12 +299,12 @@ Shared warnings for every web line:
 - Status line: model and context percentage from `scripts/statusline.mjs`
   (`lis-web  <model> | ctx:<n>%`, then ` | left:<n>%` or ` | left:<n>k` when the
   remaining figure or window size is given; ledger W-15); absent before 2026-11-07.
-- Context window: without `-LisContextTokens` a web session gets 131072, the server's
-  whole window (host sessions 114688; since 2026-12-07, docs/SETUP.md section 8).
-  Expected compaction at about 101.7K against about 85.3K before; measured at 101,480
-  on a headless host run with the same value, UNVERIFIED in a web session. If the
-  server answers a context-overflow error instead of Claude Code
-  compacting, start the line again with `-LisContextTokens 114688`.
+- Context window: without `-LisContextTokens` a web session gets 81920 (host sessions
+  114688; operator ruling 2026-12-09, docs/SETUP.md section 8). Claude Code works with
+  that value minus 16384, so 65536, and compacts about 13,000 below it. The reason:
+  on one build task the default model fell into repeat loops at about 69K to 80K
+  tokens of context in three sessions. The 2026-12-07 default was 131072, the
+  server's whole window; `-LisContextTokens 131072` brings it back.
 - Pass `--debug-file` as a relative name (`debug.log`); a Windows path becomes one
   mangled file name inside the container.
 - The working directory must be a path on a local drive outside (and not above) your

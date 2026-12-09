@@ -63,7 +63,6 @@
   run through the hook (a settings deny beats a hook allow: read `toolDenialKind`).
 
 ## 2026-10-25 to 11-07 - recon runs, lis-guard audits, MTP A/B, hook copies, lis-web
-- **Avoid:** auto-compact mid-task (facts go to a file first); `2>/dev/null` on probes.
 - **Mistake:** `$s` overwrote `$S` (PowerShell ignores case); a size cap answered `allow`
   (a cap = no decision); a grader overruled from the report; a stub built from the
   brief, not real data.
@@ -75,18 +74,13 @@
   regex secret filter.
 ## 2026-11-08 - engine research, model survey, model test 1, default switch
 - **Mistake:** an aggregate dropped `attn_k`/`attn_v` -> verify per item; read a GGUF's
-  tensor table before ranking a file; delete for consumers (manifest, verify, tests).
-- **Mistake:** the "past 64K" rung never passed 64K (peak 49,092) -> check the peak;
-  sleep 15 s between reps (`run.ps1` refuses under 10 s after a log change).
+  tensor table before ranking a file; the "past 64K" rung peaked at 49,092 -> check it.
 - **Mistake:** the advice never said the candidate was STOCK and the default
   abliterated -> list every property the candidate lacks before recommending a swap.
-- **Better:** a report marks each figure measured or estimated and names the weaker
-  arm; a default switch keeps a named fallback with its own measured rules.
 ## 2026-11-09 to 11-11 - icon proof, Gemma trial, web loop guards, W-19/W-25, zoom
 - **Better:** a server-starting launcher runs after every refusal and before any
   per-start secret read; a serve.ps1 trial clears the stop marker, so the watchdog
   relaunches the default about 3 min later (check /props).
-- **Avoid:** blaming an agent for a stopped server: check timestamps first, then ask.
 - **Mistake:** wrote "the shortcut carries the switch" before the .lnk was edited, and
   asked for a trial of a switch the shortcut did not pass -> read the shortcut's launch
   line and claim an operator artifact only after a timestamped read-back.
@@ -109,32 +103,25 @@
   that gates the behaviour, say UNVERIFIED until the operator's run; never probe the
   client's main screen in an offline container (nothing learned, stuck containers).
 ## 2026-11-21 and 12-04 - Inkling 2 Mini and stock Qwen4 tests on side engines
-- **Mistake:** concluded "does not fit" from context probes -> run `llama-fit-params`
-  and read the model/context/compute split first (`-ub 32` made it fit).
-- **Mistake:** started the candidate while the operator's "do not start yet" message
-  was in flight -> read pending messages before any server start.
+- **Mistake:** "does not fit" from context probes -> run `llama-fit-params` first
+  (`-ub 32` made it fit); read pending operator messages before any server start.
 - **Mistake:** ran a harness on a new template with no client-shaped request first
   (0 of 3 on a template raise) -> one real request, and read the server log on a 500.
 ## 2026-12-05 - five abliterated Qwen4 files, trial default switch, icon failure
-- **Avoid:** recommending a candidate from speed, tools and loop alone: the bait case
-  split the files (SC117 1 of 10, Heretic 5 of 10, CHiPS and default 10 of 10) and
-  the rest of the ladder split them the other way (CHiPS 0 of 12).
-- **Avoid:** a keyword refusal counter as the result (CHiPS: 0 counted, 3 of 12
-  dodged): read the replies, and run the stock file on the same list first.
+- **Avoid:** recommending a candidate from speed, tools and loop alone (bait split the
+  files one way, the rest of the ladder the other) or from a keyword refusal counter
+  (CHiPS: 0 counted, 3 of 12 dodged): read the replies, run stock on the same list.
 - **Better:** 3 reps that disagree with the incumbent get a 10-rep rerun on both, same
   client and day, before any verdict (0 of 3 became 1 of 10 against 10 of 10).
 - **Better:** a default switch changes only what no arguments resolve to and keeps
   every named file's launch line byte-identical (HEAD-vs-new `-PrintArgs` compare);
   rollback is one revert. Each operator go-ahead for a swap is spent once used.
 - **Mistake:** called the desktop icon "ready" after proving only the server (Docker
-  was down; the container prompt's self-check used 127.0.0.1) -> prove "ready from X"
-  by the X path itself, or name the unproven links.
+  was down) -> prove "ready from X" by the X path itself, or name the unproven links.
 ## 2026-12-06 - two more abliterated Qwen4 files, older models deleted, daily sweep
 - **Mistake:** filtered model files by total size -> fit comes from the GGUF header:
   file bytes minus `per_layer_token_embd` (off the card) plus about 3 GB at 131K; it
   predicted two new peaks. Scan headers by range request before any download.
-- **Better:** a secret goes from the clipboard to its file by a script that checks its
-  shape and prints only the length; bait and the refusal list run first on a new file.
 - **Mistake:** an unbounded mutation brief sent 2 requests to the live server, and two
   fixes were pushed on a green suite -> mutate in-process; audit every fix round.
 - **Mistake:** three designs for a scorer exemption (bait.py: a refusal note quoting
@@ -148,3 +135,16 @@
   the miss by bar part first (pair choice, learnings-file write), then A/B one change.
 - **Better:** name the user-scope instructions when reading a ladder scope miss: the
   learnings-file write was most of AtomicChat's blocked misses, not a capability gap.
+## 2026-12-08 - MTP trial, read-guard and compact-brief (`cc5d7e5`)
+- **Mistake:** briefed a guard whose denial promised a retry while a second guard
+  (loop-guard, parallel, deny wins, counts denied calls) could deny it: two audit FAILs
+  and three patches -> a guard never promises what another hook decides; before the
+  brief, list every hook on the same event and run the design through all of them.
+- **Better:** an audit of a deny rule searches call sequences through ALL real hooks
+  against a model of what the agent holds; a replay of one hook alone missed it.
+- **Avoid:** quoting a research agent's saving from its worst sessions (10 to 21 %):
+  the replay over all 492 sessions gave 1.9 %. Replay before promising a gain.
+- **Mistake:** a bench at empty context said MTP +19 %; at 104K it was -6 % -> measure
+  speed features at the depth sessions run at (15K to 104K), not only `bench/run.ps1`.
+- **Avoid:** a live hook proof where the model batches both calls (nothing recorded
+  yet): tell it to wait for each result; short ids like `nc` in tests trip lis-guard.

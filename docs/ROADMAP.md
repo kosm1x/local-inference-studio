@@ -2196,6 +2196,12 @@ sections (docs/SETUP.md step 8 for both).
   event, so the guard still counts it as read (Grep still works); a Read of more than
   50 very long lines that exceeds the Read size cap is UNVERIFIED.
 
+Web default of 131072 seen live (2026-12-08, one lis-web review session, read from its
+transcript): automatic compactions at 102,228, 101,668 and 101,778 tokens, taking 84 s,
+229 s and 141 s, with no server context error. This is the web session that `db1ff83`
+left unrun. In the same session the loop guard did not catch many Reads of one file at
+different offsets, which is what the read guard above is for.
+
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must
 be rerun under the same harness for a fair comparison; a harness change is code and

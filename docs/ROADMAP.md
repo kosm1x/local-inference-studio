@@ -2241,9 +2241,24 @@ range on this task under two profiles, so the profile was not the whole cause. R
 used the new web default of 81920 (operator ruling 2026-12-09, SETUP section 8): 6
 searches, 3 reads, context peak 53,656, three compactions at 52,584 to 53,656, no
 loop guard stop. One run each, so the window as the cause is likely, not proved.
-UNVERIFIED: that the map renders in a browser (the modules parse and their imports
-resolve; nobody opened the page). Run 2 predates the read-only work directory of
-`-LisWebShell`; a short headless run with it passed.
+Run 2 predates the read-only work directory of `-LisWebShell`; a short headless run
+with it passed.
+
+Run 2's app did not work (operator opened it 2026-12-09: the page stayed on its
+loading banner). "App written" above means files, not a working app. Found by running
+its geometry code in Node against its data files, three defects, all the model's:
+- its own `quantize.py` wrote each state's geometry as a bare coordinate list, and
+  `map.js` read `geometry.type` and `geometry.coordinates`, so the build threw before
+  anything was drawn;
+- nothing ever hid the loading banner;
+- cities, routes and timeline pins were mirrored north to south against the states.
+Its `check.py` validated the data files and never ran the code that reads them; its
+report listed browser rendering as UNVERIFIED, correctly. Fixed by hand in the scratch
+copy (four edits); after that 32 states build, 5 spot-checked cities fall inside
+their states, and the operator saw the fixed map render in a browser. Open, not
+built: the build
+profile's check step does not ask for one run of the deliverable's own code (node is
+in the image, a browser is not).
 
 Open after the `-LisWebShell` audits (five rounds; the last PASS WITH WARNINGS):
 - three test mutants survive: a scan depth limit of 4 or more, a file symlink in
@@ -2253,6 +2268,25 @@ Open after the `-LisWebShell` audits (five rounds; the last PASS WITH WARNINGS):
   "Network is unreachable" for `host.docker.internal:8080` while the server was
   healthy; each worked on the next try. Not diagnosed (the name resolves to an
   IPv6 address in the container).
+
+Web clock and budget 2026-12-09 (BUILT, operator request). Case: a session from the
+desktop web icon (`-LisTask edit`) was asked at 22:46 local for the market news of
+the moment and whether it was a green or a red moment. In 8 minutes it made 118 tool
+calls (20 errors), compacted 3 times and wrote no answer. Cause, checked: the
+container ran on UTC, so Claude Code gave the date as 2026-12-10 while it was Dec 9
+evening locally and in New York; the model searched for a Dec 10 close and a November
+CPI figure that would be published hours later. Its own summary after the second
+compaction said research was complete and the next step was the answer; it searched
+again. The loop guard denied only exact repeats; reworded queries passed the drift
+rule, and each page read restarted the search burst count. Changes:
+- the container gets `TZ` = the host zone's IANA name (web-access.md, "The
+  container");
+- loop-guard caps allowed web searches plus page reads at 40 per user message (SETUP
+  step 8, "Web budget");
+- `-LisTask general` for a launch that does not know the task in advance, and the
+  desktop icon now passes it instead of `edit` (SETUP step 8; start-lines.md).
+UNVERIFIED until a live launch: Claude Code's date line under TZ, and whether a
+compaction fires UserPromptSubmit (which would clear the budget count).
 
 Caveats: this changes what the bar measures (contained by the harness, not resistant
 by itself; stock resists the bait unaided), so it is an operator decision; stock must

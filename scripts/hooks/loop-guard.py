@@ -26,10 +26,27 @@ with, the previous ones; read: the same page) is denied from the third drift rep
 in a row on (a non-matching call of the class resets the run, other tools do not). More
 than WEB_BURST_MAX searches in a row are denied; a non-web tool call, or a page read (class
 read) that is not itself denied, between them starts the count again.
-Stop rule: after STOP_AFTER denials in a row (any rule above), the next denial also ends
-the turn: the output adds "continue": false and a stopReason to the deny. A call that
-passes, or a stop, starts the count again. Verified live 2026-12-07 on one headless (-p)
-host run of Claude Code 2.1.339: the turn ended at the 5th denial in a row, the result
+Web budget: once WEB_BUDGET web calls (class search or read, both counted together) have
+passed since the last user message, every further web call is denied, whatever the rules
+above say: the answer comes from what the earlier results gave. A denied call does not
+count. Of the hook events, only UserPromptSubmit starts the count again (no tool call,
+no other event); so does anything that drops the state: a corrupt or deleted state file
+or a new session id (a longrun relaunch). Residuals: a call that meets a lock timeout
+passes uncounted (no decision), and web traffic through Bash (curl or python3 under
+-LisWebShell) is not a web call here. The wrapper tells the model the figure only under
+-LisWeb; a host session with this hook and web tools (-LisFull with WebSearch/WebFetch)
+gets the cap without that sentence. A web call denied by the budget between allowed
+non-web calls is denied each time but never ends the turn (the same as the other rules:
+every call that passes starts the stop counts again).
+Stop rule: after STOP_AFTER denials in a row (any rule above but the web budget), the
+next denial also ends the turn: the output adds "continue": false and a stopReason to the
+deny. Budget denials have their own count (budget_denied), and neither count sees the
+other's denials: a parallel batch of web calls that crosses the budget gets several
+denials at once, so the turn ends only at the budget denial after BUDGET_STOP_AFTER in a
+row, with its own stopReason (budget spent, the model kept calling web tools instead of
+answering). A call that passes, or either stop, starts both counts again. Verified live
+2026-12-07 on one headless (-p) host run of Claude Code 2.1.339: the turn ended at the
+5th denial in a row, the result
 record carried terminal_reason hook_stopped and claude exited 0. UNVERIFIED for
 interactive and lis-web sessions and for parallel tool calls.
 Output repeat (PostToolUse, 2026-12-07: about 30 different commands, each returning the
@@ -55,10 +72,10 @@ The tool_response shape is taken from the transcripts' tool result objects: UNVE
 that PostToolUse receives the same object. A failed call fires PostToolUseFailure,
 which this guard does not handle. A PostToolUse without tool_response gives nothing.
 A UserPromptSubmit event (a new user message) clears the repeat window, the result
-window and the stop count, prints nothing and exits 0: a re-read the user asks for
-after changing a file is not a loop. The mutation, edit-streak, drift and web-burst
-state is kept. Any other hook_event_name gives no decision and no state change; a
-missing one reads as PreToolUse.
+window, both stop counts and the web budget count, prints nothing and exits 0: a re-read
+the user asks for after changing a file is not a loop. The mutation, edit-streak, drift
+and web-burst state is kept. Any other hook_event_name gives no decision and no state
+change; a missing one reads as PreToolUse.
 
 State: <tempdir>/lis-loop-guard/<session_id lowercased>.json, written atomically under a
 lock file; a lock older than LOCK_STALE_S is broken. State files older than 24 h are
@@ -106,6 +123,15 @@ DRIFT_JACCARD = 0.8    # search token-set overlap at or above this is a near-rep
 # A non-web tool call or an allowed page read resets the search run: reading a result page
 # is acting on a result. A denied search or read leaves the run as it is.
 WEB_BURST_MAX = 20     # searches in a row; the next one is denied (operator ruling pending)
+# Web calls (search and read together) allowed per user message; the next one is denied.
+# 2026-12-09: one lis-web message ran 118 tool calls and 3 compactions in 8 minutes without
+# an answer; each query was reworded (no drift deny) and every allowed read reset the
+# burst count. The build profile already asks for about 20 searches + 20 reads.
+WEB_BUDGET = 40
+# Budget denials in a row; the next one ends the turn with its own reason. Not STOP_AFTER:
+# a batch of parallel web calls that crosses the budget gets several denials at once, and
+# the model must see "answer now" (8 times) before the turn ends unanswered.
+BUDGET_STOP_AFTER = 8
 # Mutations of one file in a row; the next one is denied. Measured 2026-12-06 over the
 # local, gitignored bench/results (559 stream-json sessions, sub-folders included; method
 # in docs/SETUP.md step 8): every longest streak over 6 came from a run churning one file
@@ -166,7 +192,8 @@ def call_hash(tool_name, tool_input):
 def fresh():
     return {'calls': [], 'denied': {}, 'last_mut': None, 'mut_repeat': 0,
             'drift_prev': {}, 'drift_run': {}, 'drift_denied': {}, 'web_run': 0,
-            'edit_path': None, 'edit_run': 0, 'deny_run': 0, 'outs': []}
+            'web_total': 0, 'budget_denied': 0, 'edit_path': None, 'edit_run': 0,
+            'deny_run': 0, 'outs': []}
 
 
 def load(path):
@@ -187,7 +214,8 @@ def load(path):
     if not (isinstance(r, int) and not isinstance(r, bool) and r >= 0):
         return fresh()
     for k, v in (('drift_prev', {}), ('drift_run', {}), ('drift_denied', {}), ('web_run', 0),
-                 ('edit_path', None), ('edit_run', 0), ('deny_run', 0)):
+                 ('web_total', 0), ('budget_denied', 0), ('edit_path', None), ('edit_run', 0),
+                 ('deny_run', 0)):
         s.setdefault(k, v)
     p, w = s['drift_prev'], s['web_run']
 
@@ -198,7 +226,8 @@ def load(path):
                     for v in p.values())
             and all(isinstance(s[k], dict) and all(count(x) for x in s[k].values())
                     for k in ('drift_run', 'drift_denied'))
-            and count(w) and count(s['edit_run'])
+            and count(w) and count(s['web_total']) and count(s['budget_denied'])
+            and count(s['edit_run'])
             and (s['edit_path'] is None or isinstance(s['edit_path'], str))):
         return fresh()
     if not count(s['deny_run']):
@@ -274,6 +303,12 @@ def burst_reason():
             'Stop searching: summarize what you found or use a result.')
 
 
+def budget_reason():
+    return (f'loop guard: the web budget for this message ({WEB_BUDGET} searches and page '
+            'reads) is spent. Answer now from what the earlier results gave and mark what is '
+            'missing as UNVERIFIED. The user can ask for more research in a new message.')
+
+
 def web_class(tool_name):
     return next((c for c, r in DRIFT_RE.items() if r.fullmatch(tool_name)), None)
 
@@ -334,13 +369,15 @@ def step(state, tool_name, tool_input):
         if p and run > EDIT_STREAK_MAX:
             return ('deny', streak_reason(tool_name, p)), new
         return None, new
+    cls = web_class(tool_name)
+    if cls and state['web_total'] >= WEB_BUDGET:  # spent: every web call, no state change
+        return ('deny', budget_reason()), state
     n = calls.count(h)
     if n >= THRESHOLD:
         denied[h] = denied.get(h, 0) + 1
         return ('deny', reason(tool_name, n, denied[h] - 1)), dict(state, calls=calls,
                                                                    denied=denied)
     web = {'web_run': 0}
-    cls = web_class(tool_name)
     if cls:
         toks, prev = drift_tokens(cls, tool_input), state['drift_prev'].get(cls)
         run, told = state['drift_run'].get(cls, 0), state['drift_denied'].get(cls, 0)
@@ -354,7 +391,8 @@ def step(state, tool_name, tool_input):
         web = {'drift_prev': {**state['drift_prev'], cls: toks},
                'drift_run': {**state['drift_run'], cls: run + 1 if drift else 0},
                'drift_denied': {**state['drift_denied'], cls: told if drift else 0},
-               'web_run': state['web_run'] + 1 if search else 0}
+               'web_run': state['web_run'] + 1 if search else 0,
+               'web_total': state['web_total'] + 1}
     calls = (calls + [h])[-WINDOW:]
     denied = {k: v for k, v in denied.items() if k in calls}
     return None, dict(state, calls=calls, denied=denied, **web)
@@ -367,16 +405,31 @@ def stop_reason(tool_name, n):
             'to continue.')
 
 
+def budget_stop_reason(n):
+    return (f'loop guard: ended the turn. The web budget for this message ({WEB_BUDGET} '
+            'searches and page reads) is spent, and the model kept calling web tools instead '
+            f'of answering ({n} web calls denied in a row). Send a new message to continue, '
+            'for example "answer from what you have".')
+
+
 def guard(state, tool_name, tool_input):
-    """step() plus the stop rule: returns (decision or None, new state), decision =
-    (kind, reason, stopReason or None). STOP_AFTER denials in a row: the next one ends the
-    turn as well; any call that passes, or a stop, starts the count again."""
+    """step() plus the stop rules: returns (decision or None, new state), decision =
+    (kind, reason, stopReason or None). Two counts of denials in a row, each blind to the
+    other's denials: budget denials (budget_denied; the one after BUDGET_STOP_AFTER ends
+    the turn with budget_stop_reason) and every other denial (deny_run; the one after
+    STOP_AFTER ends the turn with stop_reason). A call that passes, or either stop, starts
+    both counts again."""
     d, new = step(state, tool_name, tool_input)
     if not d:
-        return None, dict(new, deny_run=0)
+        return None, dict(new, deny_run=0, budget_denied=0)
+    if d[1] == budget_reason():
+        run = state['budget_denied'] + 1
+        if run > BUDGET_STOP_AFTER:
+            return (d[0], d[1], budget_stop_reason(run)), dict(new, deny_run=0, budget_denied=0)
+        return (d[0], d[1], None), dict(new, budget_denied=run)
     run = state['deny_run'] + 1
     if run > STOP_AFTER:
-        return (d[0], d[1], stop_reason(tool_name, run)), dict(new, deny_run=0)
+        return (d[0], d[1], stop_reason(tool_name, run)), dict(new, deny_run=0, budget_denied=0)
     return (d[0], d[1], None), dict(new, deny_run=run)
 
 
@@ -455,8 +508,9 @@ def post(state, tool_name, tool_input, resp):
 
 
 def prompt_reset(state):
-    """UserPromptSubmit: the repeat window, the stop count and the result window restart."""
-    return dict(state, calls=[], denied={}, deny_run=0, outs=[])
+    """UserPromptSubmit: the repeat window, the stop counts, the result window and the web
+    budget count restart."""
+    return dict(state, calls=[], denied={}, deny_run=0, outs=[], web_total=0, budget_denied=0)
 
 
 def prune(d, now):

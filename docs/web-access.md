@@ -80,7 +80,14 @@ docker run --rm --init --name lis-web-<stamp> --cap-drop ALL
 (`<args>`: the caller's arguments in order, minus `-LisWeb`, `-LisTerminal`,
 `-LisStartServer`, `-LisKeepState`, `-LisNoMouse` and `-LisPrintArgs`. With
 `-LisNoMouse` the line gains `-e CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1` and then
-`-e CLAUDE_CODE_NO_FLICKER=0` after the env file pair.)
+`-e CLAUDE_CODE_NO_FLICKER=0` after the env file pair. Since 2026-12-09 the line also
+carries `-e TZ=<zone>` after those pairs, the IANA name of the host's time zone, for
+example `America/Mexico_City`; the banner prints it as `web clock`. Without an IANA
+name for the host zone no TZ is passed and the banner says so. Why: on UTC the
+session was told the next day's date in the evening and searched for news that did
+not exist yet (ROADMAP, "Web clock and budget"). A throwaway container of the image
+with that TZ showed local time in `date` and in node; Claude Code's own date line is
+UNVERIFIED until the first launch with it.)
 
 | Host path | In the container | Mode |
 | --- | --- | --- |
@@ -363,7 +370,8 @@ run a script it wrote. It needs `-LisWeb`, is off by default and works with `-p`
   headless run then downloaded a file with `curl -o` and ran a script it wrote, both
   under `/work/lis-out`, with no prompt and no denial.
 - Refused with `-LisTask review`, `edit` and `longrun` (they change or must not
-  change files in `/work`); it works with `-LisTask build` or no profile.
+  change files in `/work`); it works with `-LisTask build`, `-LisTask general` or no
+  profile.
 - The launcher scans `lis-out` before and after the run and prints one warning per
   entry named `.claude`, `.git`, `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md` or
   `desktop.ini`, per `.lnk`, `.url`, `.scf` or `.library-ms` file, and per link or

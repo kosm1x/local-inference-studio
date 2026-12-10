@@ -2,8 +2,8 @@
 
 Exit 0 = all pass. The optional argument is a hook file to test instead of the default
 (used to prove that file mutants go red; the WINDOW, THRESHOLD, EDIT_STREAK_MAX,
-STOP_AFTER, OUT_WARN_AT, OUT_STOP_AT, OUT_WINDOW, OUT_MIN_LEN, acquire and mut_path
-mutants are pinned in-suite below). End-to-end cases run
+STOP_AFTER, WEB_BUDGET, BUDGET_STOP_AFTER, OUT_WARN_AT, OUT_STOP_AT, OUT_WINDOW, OUT_MIN_LEN, acquire and
+mut_path mutants are pinned in-suite below). End-to-end cases run
 the hook as Claude Code does (stdin JSON, python -I) with TEMP/TMP/TMPDIR pointed at a
 throwaway directory, so no real session state is touched.
 """
@@ -376,15 +376,16 @@ def prompt_e2e(fail):
         if dec != [None] * 3 + ['deny'] * 4 or s['deny_run'] != 4:
             fail(f'e2e prompt: A x7 -> 3 pass, 4 denied, deny_run 4: {dec} {s}')
         s.update(last_mut='m', mut_repeat=1, edit_path='a.txt', edit_run=3, web_run=5,
-                 drift_prev={'search': ['x']}, drift_run={'search': 1},
-                 outs=[['0123456789abcdef:600', 'fedcba9876543210']])
+                 web_total=g.WEB_BUDGET, budget_denied=3, drift_prev={'search': ['x']},
+                 drift_run={'search': 1}, outs=[['0123456789abcdef:600', 'fedcba9876543210']])
         with open(os.path.join(sd, 'u1.json'), 'w', encoding='ascii') as f:
             json.dump(s, f)
         got = hook('u1', 'UserPromptSubmit')
         after = state('u1')
-        if got != (0, '', b'') or after != dict(s, calls=[], denied={}, deny_run=0, outs=[]):
-            fail(f'e2e prompt: no output, exit 0, only calls/denied/deny_run/outs cleared: '
-                 f'{got} {after}')
+        if got != (0, '', b'') or after != dict(s, calls=[], denied={}, deny_run=0, outs=[],
+                                                web_total=0, budget_denied=0):
+            fail(f'e2e prompt: no output, exit 0, only calls/denied/deny_run/outs/web_total/'
+                 f'budget_denied cleared: {got} {after}')
         got = [hook('u1', 'PreToolUse')[1] for _ in range(3)]
         if got != [''] * 3:
             fail(f'e2e prompt: after the new message the re-read passes (no 5th denial, no '
@@ -853,8 +854,13 @@ def web_cases(fail):
     want('1 search + 25 reads never deny', seq(distinct[:1] + reads), [None] * 26)
     want('reads do not count toward the burst', after(reads + distinct[:1])['web_run'], 1)
     want('an allowed read resets web_run', after(distinct[:1] + reads)['web_run'], 0)
-    want('20 searches, a read, 20 more searches pass; the 21st after the read denies',
-         seq(distinct[:20] + reads[:1] + distinct[20:41]), [None] * 41 + ['deny'])
+    # 42 web calls cross the web budget: a new user message (which keeps web_run) between
+    s, ds = g.prompt_reset(after(distinct[:20] + reads[:1])), []
+    for name, ti in distinct[20:41]:
+        d, s = g.step(s, name, ti)
+        ds.append(d)
+    want('20 searches, a read, 20 more searches pass; the 21st after the read denies (burst)',
+         [d and d[1] for d in ds], [None] * 20 + [g.burst_reason()])
     # a denied read (exact repeat, or drift) does not reset the run: the next search denies
     s = after(distinct[:20])
     s = dict(s, calls=s['calls'][-9:] + [g.call_hash(*reads[0])] * 3)
@@ -916,6 +922,8 @@ def web_state_case(fail):
             bads += [(key, {key: v}) for v in ('x', None, True, -5, {'search': -1},
                                                {'search': True})]
         bads += [('web_run', {'web_run': v}) for v in ('x', None, True, -5)]
+        bads += [('web_total', {'web_total': v}) for v in ('x', None, True, -5, 1.5)]
+        bads += [('budget_denied', {'budget_denied': v}) for v in ('x', None, True, -5, 1.5)]
         bads += [('edit_run', {'edit_run': v}) for v in ('x', None, True, -5)]
         bads += [('edit_path', {'edit_path': v}) for v in (5, True, ['a'])]
         bads += [('drift_prev', {'drift_prev': v}) for v in ('x', None, True, -5,
@@ -931,6 +939,275 @@ def web_state_case(fail):
                 fresh = repr(e)
             if fresh is not True:
                 fail(f'{key} {bad!r} must load as fresh state: {fresh}')
+
+
+def budget_cases(fail):
+    """Web budget (2026-12-09: 118 calls in one message): WEB_BUDGET allowed web calls
+    (searches and reads together) per user message, then every web call is denied. Used on
+    the real module and on the WEB_BUDGET mutants."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    # alternating distinct searches and reads: no drift, no burst, no exact repeat
+    alt = [q(f'topic{i} subject{i} angle{i}') if i % 2 == 0 else rd(f'https://example.com/docs/page{i}')
+           for i in range(60)]
+    srch, read = q('fresh query never seen'), rd('https://example.org/never/read')
+    want('40 mixed searches and reads pass, the 41st (a search) is denied',
+         seq(alt[:40] + [srch]), [None] * 40 + ['deny'])
+    want('40 mixed searches and reads pass, the 41st (a read) is denied',
+         seq(alt[:40] + [read]), [None] * 40 + ['deny'])
+    want('39 then one more pass', seq(alt[:39] + [read]), [None] * 40)
+    want('reads alone count: 40 distinct reads pass, the 41st denied',
+         seq([rd(f'https://example.com/r/{i}') for i in range(41)]), [None] * 40 + ['deny'])
+    s = after(alt[:40])
+    want('web_total counts every allowed search and read', s['web_total'], 40)
+    d, s2 = g.step(s, *srch)
+    want('budget reason wording', d and d[1],
+         'loop guard: the web budget for this message (40 searches and page reads) is spent. '
+         'Answer now from what the earlier results gave and mark what is missing as '
+         'UNVERIFIED. The user can ask for more research in a new message.')
+    want('a budget deny changes no state', s2, s)
+    # the budget acts before every other rule and changes no state: from web_total 40, a
+    # call another rule would deny gets the budget reason, denied and drift_denied kept
+    x = q('repeat me exactly')
+    words = 'chess rating assessment player skill level'.split()
+    grow = [q(' '.join(['llama.cpp gguf model small llm'] + words[:i])) for i in range(6)]
+    distinct = [q(f'topic{i} subject{i} angle{i}') for i in range(41)]
+    reads = [rd(f'https://example.com/r/{i}') for i in range(20)]
+    # each state already holds a denial by that rule (denied, drift_denied, web_run 20)
+    # (36 + 3 allowed = 39, the 4th denied by the rule, one read makes 40)
+    one = rd('https://example.org/held/read')
+    for name, calls, nxt, other_rule, held in (
+            ('an exact repeat', alt[:36] + [x] * 4 + [one], x, 'this exact',
+             lambda s: s['denied'] == {g.call_hash(*x): 1}),
+            ('a drift repeat', alt[:36] + grow[:4] + [one], grow[4], 'near-repeat',
+             lambda s: s['drift_denied'].get('search') == 1 and s['drift_run']['search'] == 2),
+            ('a burst search', reads + distinct[:21], distinct[21], 'searches in a row',
+             lambda s: s['web_run'] == 20)):
+        sb = after(calls)
+        want(f'{name}: the state before holds a denial by that rule', held(sb), True)
+        old = g.WEB_BUDGET
+        g.WEB_BUDGET = 10 ** 9
+        try:
+            would = (g.step(sb, *nxt)[0] or [None, ''])[1]
+        finally:
+            g.WEB_BUDGET = old
+        d, s2 = g.step(sb, *nxt)
+        want(f'at the budget {name} (another rule would deny it) gets the budget reason and '
+             'changes no state (denied, drift_denied, web_run kept)',
+             (sb['web_total'], other_rule in would, d and d[1], s2),
+             (40, True, g.budget_reason(), sb))
+    CHECKS[0] += 1
+    if not (d and d[1].isascii()):
+        fail(f'budget reason must be ASCII: {d!r}')
+    for name, tool in (('a Read', other(1)), ('a Bash call', T), ('a Glob', A),
+                       ('an Edit', ('Edit', {'file_path': 'n.md', 'old_string': 'a', 'new_string': 'b'})),
+                       ('a poll', ('Bash', {'command': 'sleep 5'})),
+                       ('a lookalike tool (fullmatch)', ('mcp__lis-web__web_search_x', {'query': 'x'}))):
+        d, s3 = g.step(s, *tool)
+        want(f'at the budget {name} passes and leaves the count', (d, s3['web_total']), (None, 40))
+        want(f'after {name} the next web call is still denied',
+             (g.step(s3, *srch)[0] or [None])[0], 'deny')
+    want('denied calls do not count: 5 denials leave web_total at 40',
+         after(alt[:40] + [srch, read] * 3)['web_total'], 40)
+    want('burst-denied searches do not count', after(distinct[:25])['web_total'], 20)
+    want('exact-repeat-denied searches do not count',
+         after([q('small llm for chess')] * 6)['web_total'], 3)
+    # a call another rule denies does not count either: 36 + 3 drifting searches = 39,
+    # the drift deny keeps 39, so one more read passes and only then the budget denies
+    s = after(alt[:36] + grow[:3])
+    d, s = g.step(s, *grow[3])
+    want('a drift-denied search at 39 is a drift deny and keeps web_total',
+         (d and d[1].startswith('loop guard: this '), d and 'near-repeat' in d[1], s['web_total']),
+         (True, True, 39))
+    d1, s = g.step(s, *read)
+    d2, s = g.step(s, *srch)
+    want('then one read passes (40) and the next web call is a budget deny',
+         (d1, d2 and d2[1]), (None, g.budget_reason()))
+    # reset: only a new user message
+    s = g.prompt_reset(after(alt[:40]))
+    want('UserPromptSubmit restarts the count', s['web_total'], 0)
+    want('after a new message 40 more pass, the 41st denied',
+         seq_from(s, alt[20:60] + [srch]), [None] * 40 + ['deny'])
+    # rules under the budget decide as before (the budget only acts from WEB_BUDGET on)
+    old = g.WEB_BUDGET
+    under ={'grow': grow, 'burst': distinct[:22], 'reads 4 ways': [rd(URL), rd(URL, selector='main'),
+                                                                   rd(URL, engine='browser'), rd(URL, fresh=True)],
+             'exact repeat': [q('small llm for chess')] * 5, 'mixed': alt[:40]}
+    base = {}
+    g.WEB_BUDGET = 10 ** 9
+    try:
+        base = {k: seq(v) for k, v in under.items()}
+    finally:
+        g.WEB_BUDGET = old
+    for k, v in under.items():
+        want(f'under the budget, {k}: the same decisions as with no budget', seq(v), base[k])
+    want('a burst deny under the budget keeps the burst reason',
+         (g.step(after(distinct[:20]), *distinct[20])[0] or [None, None])[1], g.burst_reason())
+
+
+def budget_stop_cases(fail):
+    """Budget stop (audit 2026-12-09): budget denials have their own count (budget_denied),
+    not deny_run, so a parallel batch that crosses the budget does not end the turn at the
+    5th denial; the turn ends at the budget denial after BUDGET_STOP_AFTER in a row, with
+    the budget stop reason. Mixed rule: each count sees only its own denials (a budget
+    denial leaves deny_run, any other denial leaves budget_denied); a call that passes, a
+    stop of either kind, or UserPromptSubmit starts both again. Used on the real module
+    and on the BUDGET_STOP_AFTER mutants."""
+    def want(name, got, exp):
+        CHECKS[0] += 1
+        if got != exp:
+            fail(f'{name}: want {exp} got {got}')
+
+    alt = [q(f'topic{i} subject{i} angle{i}') if i % 2 == 0 else rd(f'https://example.com/docs/page{i}')
+           for i in range(60)]
+    web = [q(f'later query {i} {i}') if i % 2 == 0 else rd(f'https://example.org/later/{i}')
+           for i in range(30)]
+    full = after(alt[:40])
+
+    def run(calls, s):
+        out = []
+        for name, ti in calls:
+            d, s = g.guard(s, name, ti)
+            out.append(d)
+        return out, s
+
+    ds, s = run(web[:7], after(alt[:38]))
+    want('a 7-call parallel batch from web_total 38: 2 pass, 5 budget denials, no stop',
+         [(d[1] == g.budget_reason(), d[2]) if d else None for d in ds],
+         [None, None] + [(True, None)] * 5)
+    want('after the batch: budget_denied 5, deny_run 0', (s['budget_denied'], s['deny_run']), (5, 0))
+    want('8 budget denials in a row do not stop', stops(web[:8], full), [])
+    want('the 9th budget denial in a row stops', stops(web[:9], full), [8])
+    ds, s = run(web[:9], full)
+    want('the 9th is still the budget deny, with the budget stop reason',
+         (ds[8][0], ds[8][1], ds[8][2]) if ds[8] else None,
+         ('deny', g.budget_reason(),
+          'loop guard: ended the turn. The web budget for this message (40 searches and page '
+          'reads) is spent, and the model kept calling web tools instead of answering (9 web '
+          'calls denied in a row). Send a new message to continue, for example "answer from '
+          'what you have".'))
+    want('budget stop reason is ASCII and not the repeat stop reason',
+         bool(ds[8] and ds[8][2] and ds[8][2].isascii() and 'kept repeating' not in ds[8][2]),
+         True)
+    want('after a budget stop both counts are 0', (s['budget_denied'], s['deny_run']), (0, 0))
+    want('the run starts again after a budget stop', stops(web[:18], full), [8, 17])
+    want('an allowed non-web call resets the budget count',
+         stops(web[:8] + [other(1)] + web[8:16], full), [])
+    want('an allowed non-web call resets it (the 9th after it stops)',
+         stops(web[:8] + [other(1)] + web[8:17], full), [17])
+    want('an allowed poll resets it too',
+         stops(web[:8] + [('Bash', {'command': 'sleep 1'})] + web[8:16], full), [])
+    s8 = run(web[:8], full)[1]
+    want('UserPromptSubmit resets the budget count', g.prompt_reset(s8)['budget_denied'], 0)
+    # mixed: a Glob loop (exact repeat, a non-web deny) interleaved with budget denials
+    want('budget denials do not add to deny_run: 4 repeat denials and 4 budget denials '
+         'interleaved do not stop; the 5th repeat denial stops with the repeat reason',
+         stops([A] * 3 + [A, web[0]] * 4 + [A], full), [11])
+    ds, s = run([A] * 3 + [A, web[0]] * 4 + [A], full)
+    want('the mixed stop is the repeat stop',
+         bool(ds[11] and ds[11][2] and 'kept repeating' in ds[11][2]), True)
+    d, s = g.guard(dict(full, deny_run=g.STOP_AFTER), *web[0])
+    want('a budget denial at deny_run STOP_AFTER: no stop, deny_run kept, budget_denied 1',
+         (d[2] if d else 'pass', s['deny_run'], s['budget_denied']), (None, g.STOP_AFTER, 1))
+    d, s = g.guard(dict(full, budget_denied=g.BUDGET_STOP_AFTER, calls=[g.call_hash(*A)] * 3), *A)
+    want('a repeat denial at budget_denied BUDGET_STOP_AFTER: no stop, budget_denied kept',
+         (d[2] if d else 'pass', s['budget_denied'], s['deny_run']), (None, g.BUDGET_STOP_AFTER, 1))
+    d, s = g.guard(s, *web[0])
+    want('and the next budget denial stops (other denials neither add nor reset)',
+         bool(d and d[2] and 'web budget' in d[2]), True)
+    want('after that budget stop both counts are 0', (s['budget_denied'], s['deny_run']), (0, 0))
+    # either stop clears both counts, from a state where the other count is not 0
+    d, s = g.guard(dict(full, budget_denied=g.BUDGET_STOP_AFTER, deny_run=3), *web[0])
+    want('a budget stop from deny_run 3: a budget stop, then both counts 0',
+         (bool(d and d[2] and 'web budget' in d[2]), s['budget_denied'], s['deny_run']),
+         (True, 0, 0))
+    d, s = g.guard(dict(full, deny_run=g.STOP_AFTER, budget_denied=5,
+                        calls=[g.call_hash(*A)] * 3), *A)
+    want('a STOP_AFTER stop from budget_denied 5: the repeat stop, then both counts 0',
+         (bool(d and d[2] and 'kept repeating' in d[2]), s['budget_denied'], s['deny_run']),
+         (True, 0, 0))
+
+
+def seq_from(s, calls):
+    out = []
+    for name, ti in calls:
+        d, s = g.step(s, name, ti)
+        out.append(d[0] if d else None)
+    return out
+
+
+def budget_state_case(fail):
+    """web_total and budget_denied: a state file without them (older version) loads with its
+    windows and 0."""
+    CHECKS[0] += 3
+    h = g.call_hash(*A)
+    old = dict(g.fresh(), calls=[h] * 3, denied={h: 1}, web_run=4)
+    del old['web_total']
+    del old['budget_denied']
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'old.json')
+        with open(p, 'w', encoding='ascii') as f:
+            json.dump(old, f)
+        s = g.load(p)
+        if (s['calls'], s['web_run'], s['web_total']) != ([h] * 3, 4, 0):
+            fail(f'a state file without web_total loads with its windows and 0: {s!r}')
+        if s.get('budget_denied') != 0:
+            fail(f'a state file without budget_denied loads with 0: {s!r}')
+        d, s = g.step(s, *q('a new query here'))
+        if d or s['web_total'] != 1:
+            fail(f'and a web call then counts from 0: {d!r} {s.get("web_total")}')
+
+
+def budget_e2e(fail):
+    """The hook as Claude Code runs it: 40 web calls pass, the 41st is denied; a PostToolUse,
+    Stop or SessionStart event does not reset the count; UserPromptSubmit does."""
+    CHECKS[0] += 5
+    with tempfile.TemporaryDirectory() as t:
+        env = dict(os.environ, TEMP=t, TMP=t, TMPDIR=t)
+
+        def hook(ev, tool=None, raw=False):
+            p = {'session_id': 'b1', 'cwd': t, 'hook_event_name': ev}
+            if tool:
+                p.update(tool_name=tool[0], tool_input=tool[1])
+            if ev == 'PostToolUse':
+                p['tool_response'] = sh(LIST)
+            r = subprocess.run([sys.executable, '-I', HOOK], input=json.dumps(p).encode(),
+                               capture_output=True, env=env, timeout=20)
+            out = r.stdout.decode('ascii', 'replace').strip()
+            if raw:
+                return json.loads(out) if out else None
+            return json.loads(out)['hookSpecificOutput'].get('permissionDecision') if out else None
+
+        alt = [q(f'topic{i} subject{i} angle{i}') if i % 2 == 0 else rd(f'https://example.com/d/{i}')
+               for i in range(41)]
+        got = [hook('PreToolUse', c) for c in alt]
+        if got != [None] * 40 + ['deny']:
+            fail(f'e2e budget: 40 pass, the 41st denied: {got}')
+        got = [hook(ev, alt[0]) for ev in ('PostToolUse', 'Stop', 'SessionStart', 'PreCompact')]
+        got.append(hook('PreToolUse', rd('https://example.com/other')))
+        if got[-1] != 'deny':
+            fail(f'e2e budget: other events do not reset the count: {got}')
+        hook('UserPromptSubmit')
+        got = hook('PreToolUse', rd('https://example.com/after-new-message'))
+        if got is not None:
+            fail(f'e2e budget: after UserPromptSubmit a web call passes: {got}')
+        # spend the new message's budget (1 used), then 9 web calls: 8 plain budget
+        # denials, the 9th also ends the turn with the budget stopReason
+        for c in alt[1:40]:
+            hook('PreToolUse', c)
+        outs = [hook('PreToolUse', rd(f'https://example.net/x{i}'), raw=True) for i in range(9)]
+        plain = [o and 'continue' not in o
+                 and o['hookSpecificOutput']['permissionDecisionReason'] == g.budget_reason()
+                 for o in outs[:8]]
+        if plain != [True] * 8:
+            fail(f'e2e budget: 8 budget denials with no stop: {outs[:8]}')
+        last = outs[8] or {}
+        if not (last.get('continue') is False and 'web budget' in last.get('stopReason', '')
+                and last['hookSpecificOutput']['permissionDecision'] == 'deny'):
+            fail(f'e2e budget: the 9th budget denial ends the turn with the budget reason: {last}')
 
 
 # Output repeat (PostToolUse). LIST is a 13-line listing of about 560 characters, as in the
@@ -1300,7 +1577,35 @@ def main():
     out_cases(fails.append)
     out_state_case(fails.append)
     out_e2e(fails.append)
-    n = CHECKS[0] + 18  # rule, lock and e2e checks, plus the 18 mutation pins below
+    budget_cases(fails.append)
+    budget_stop_cases(fails.append)
+    budget_state_case(fails.append)
+    budget_e2e(fails.append)
+    n = CHECKS[0] + 22  # rule, lock and e2e checks, plus the 22 mutation pins below
+    # mutation pins: the budget stop cases must go red when BUDGET_STOP_AFTER is mutated
+    for val in (7, 9):
+        old = g.BUDGET_STOP_AFTER
+        g.BUDGET_STOP_AFTER = val
+        red = []
+        try:
+            budget_stop_cases(red.append)
+        except Exception as e:
+            red.append(repr(e))
+        g.BUDGET_STOP_AFTER = old
+        if not red:
+            fails.append(f'mutation pin: BUDGET_STOP_AFTER {old}->{val} stayed green')
+    # mutation pins: the budget cases must go red when WEB_BUDGET is mutated
+    for val in (39, 41):
+        old = g.WEB_BUDGET
+        g.WEB_BUDGET = val
+        red = []
+        try:
+            budget_cases(red.append)
+        except Exception as e:
+            red.append(repr(e))
+        g.WEB_BUDGET = old
+        if not red:
+            fails.append(f'mutation pin: WEB_BUDGET {old}->{val} stayed green')
     # mutation pins: the output-repeat cases must go red when its constants are mutated
     for const, val in (('OUT_WARN_AT', 2), ('OUT_WARN_AT', 4), ('OUT_STOP_AT', 7),
                        ('OUT_STOP_AT', 9), ('OUT_WINDOW', 11), ('OUT_WINDOW', 13),

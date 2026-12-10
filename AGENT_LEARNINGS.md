@@ -39,7 +39,8 @@
 - Diagnose from the transcript before a fix: a context axis from peak prompt tokens, with
   range + requests past it (c51); a loop from per-turn hashes (same tool, input, output
   tokens = attractor; 11-09); a hook event by where it fails (in a turn = Pre/PostToolUse,
-  between turns = Stop), the brief quoting the reference's firing condition (11-10).
+  between turns = Stop), the brief quoting the reference's firing condition (11-10); a
+  search loop first against the date the session was given (12-09: a UTC container).
 - A local-model prompt names a mechanical route for what it must generate or check, plus a
   stop condition and fallback: its attractor is to copy or re-explain (11-09, 11-10).
 - Every figure, count, tool order or quoted string in a doc or brief is copied from a
@@ -66,9 +67,8 @@
 - **Mistake:** missed NTFS tunneling (recreate in 15 s keeps birthtime) -> judge birth
   AND mtime, the command's writers and all groupings; grep `[WARN]` before LANDED;
   prove "next start" by restart logs, not `/health`.
-- **Mistake:** `ls -la .env` (reads are denied) -> check the `keys present:` line; a
-  `defaultMode` pin called a lock untested (Shift+Tab); mounts are the control, not a
-  regex secret filter.
+- **Mistake:** `ls -la .env` (reads denied) -> check `keys present:`; a `defaultMode` pin
+  called a lock untested (Shift+Tab); mounts are the control, not a regex secret filter.
 ## 2026-11-08 - engine research, model survey, model test 1, default switch
 - **Mistake:** an aggregate dropped `attn_k`/`attn_v` -> verify per item; read a GGUF's
   tensor table before ranking a file; the "past 64K" rung peaked at 49,092 -> check it.
@@ -141,10 +141,10 @@
   against a model of what the agent holds; a replay of one hook alone missed it.
 - **Mistake:** a bench at empty context said MTP +19 %; at 104K it was -6 % -> measure
   speed features at the depth sessions run at (15K to 104K), not only `bench/run.ps1`.
-- **Avoid:** a live hook proof where the model batches both calls (nothing recorded
-  yet): tell it to wait for each result; short ids like `nc` in tests trip lis-guard.
+- **Avoid:** a live hook proof where the model batches both calls: tell it to wait for
+  each result. Short ids like `nc` in tests trip lis-guard.
 ## 2026-12-09 - a web session that never wrote its deliverable (build profile)
-- **Mistake:** blamed the `edit` profile for a failed session; the replay under build
-  failed too and 81920 fixed it -> replay before naming a cause or a gain.
-- **Avoid:** a read-only mount over a name in a writable Windows bind: `/work/.CLAUDE`
-  writes through. Make the outer mount the read-only one.
+- **Mistake:** blamed the `edit` profile from a transcript (the replay failed too; 81920
+  fixed it) and called the map "finished" from files plus a syntax check (it threw on
+  load) -> replay before naming a cause; run the deliverable's code once before "works".
+- **Avoid:** a read-only mount inside a writable Windows bind (`/work/.CLAUDE` passes).

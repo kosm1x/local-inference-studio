@@ -239,8 +239,8 @@ previous default: `-Model unsloth/Qwen3.6-35B-A3B-GGUF:UD-IQ3_XXS -KvType q8_0`)
   claim per session by default) against the repo and the harness prints an honest
   count (docs/SETUP.md step 8)
 - [scripts/claude-local.ps1](scripts/claude-local.ps1) task profiles
-  (`-LisTask review|edit|build|longrun`) set the tools, policy, rules and the checks
-  you run at the end; `-LisPrintArgs` prints the claude arguments and settings JSON
+  (`-LisTask review|edit|general|build|longrun`) set the tools, policy, rules and the
+  checks you run at the end; `-LisPrintArgs` prints the claude arguments and settings JSON
   without launching (docs/SETUP.md step 8)
 - [scripts/web-image.ps1](scripts/web-image.ps1) - builds the `lis-web:2.1.318` image
   from `container/Dockerfile` (context: this repo, `.dockerignore` applied; it copies

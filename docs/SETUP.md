@@ -1469,7 +1469,28 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   escapes the drift rule (the burst cap is the backstop); alternating two different
   queries is caught only by the exact-repeat rule; paging one search query (a page
   parameter is not in the tokens) counts as drift; `www.` or trailing-dot host variants
-  and cache-buster parameters make a read a new page; reads have no burst cap. Bash and
+  and cache-buster parameters make a read a new page; reads have no burst cap.
+  Web budget (2026-12-09, `WEB_BUDGET`): at most 40 allowed searches and page reads
+  together per user message; every web call after that is denied with a reason that
+  says to answer now from the earlier results, mark what is missing UNVERIFIED and
+  tell the user to ask for more research in a new message. Denied calls do not
+  count. Budget denials have their own count in a row (`BUDGET_STOP_AFTER` 8): they
+  do not add to the stop count below, so a parallel batch at the edge gets the
+  "answer now" reason instead of ending the turn; the 9th budget denial in a row
+  ends the turn with a budget-specific reason. Any allowed call resets that count.
+  Of the hook events only UserPromptSubmit clears the budget; no tool call, read or
+  compaction does (that compaction fires no UserPromptSubmit is UNVERIFIED; if it
+  does, each compaction gives 40 more). Losing the state (a corrupt or deleted state
+  file, a new session id such as a longrun relaunch) also restarts it, and a call that
+  meets the lock timeout passes uncounted. Residuals: a web call denied by the budget
+  between allowed non-web calls is denied each time but never ends the turn (as with
+  the other rules; no web call passes again); under `-LisWebShell`, curl and
+  python3 traffic through Bash is not counted; host sessions that register loop-guard
+  with web tools (`-LisFull` with WebSearch or WebFetch) get the cap without the policy
+  sentence, so only the deny reason explains it. Why: on 2026-12-09 a web session made
+  118 calls and compacted 3 times in 8 minutes on one question, rewording each query
+  past the drift rule while each read restarted the burst count. With `-LisWeb` the
+  policy states the budget while loop-guard is registered. Bash and
   PowerShell commands with a wait word at command position (`sleep`, `until`, `timeout`,
   `Start-Sleep`, `Wait-Process`, `Wait-Job`, `Wait-Event`) are polls and are not counted,
   nor are `BashOutput` and `TaskOutput` calls (tool names UNVERIFIED on 2.1.310). A quoted
@@ -1498,7 +1519,7 @@ runs). Measured in `docs/permissions-assessment-plan-2026-10-25.md` section 0a.
   subagent shares its parent's session id (and so its count).
   New user message: loop-guard is also registered for UserPromptSubmit (no matcher). On
   that event it clears the repeat window, the stop count and the result window of the
-  output repeat rule below, prints nothing (that
+  output repeat rule below, and the web budget count, prints nothing (that
   event's plain stdout is added to the model's context) and exits 0, so a re-read the
   user asks for after changing a file is neither denied nor ends the user's new turn.
   The mutation-repeat, edit-streak, drift and web-burst state is kept: one different call
@@ -1957,7 +1978,7 @@ context-overflow error instead of Claude Code compacting; the fallback is
 the ladder passes its own value, 131072 unless `-ContextTokens` (`$ctxTokens` in
 `bench/ladder/run.ps1`).
 
-Task profiles (trust ladder): `-LisTask review|edit|build|longrun`. You pick the
+Task profiles (trust ladder): `-LisTask review|edit|general|build|longrun`. You pick the
 profile when
 you launch; nothing in the session can change it, and every test record states it.
 Results are never compared across profiles. A profile sets the tools, appends a policy
@@ -1971,11 +1992,24 @@ session ends:
 - edit: the lean set; change only the files the task names, test before and after.
   Checks: the repo tests (CLAUDE.md), `git diff --stat` against the named files, then
   verify-doc and verify-claims on the report.
+- general (2026-12-09): the lean set, for a launch that does not know the task in
+  advance (the desktop web icon). The policy names three kinds of task and a rule set
+  for each: a question or research is answered in the chat with a source URL per web
+  fact and no file changed unless asked; a change to existing files follows the edit
+  rules (named files only, the task's test before and after, the changed files listed);
+  something new follows the build rules (one new folder, a first complete version, each
+  check once). It also says not to restart research a compaction summary marks
+  complete, and that news dated after the session's date does not exist yet. Checks:
+  verify-doc and verify-claims on the answer or report. Works with `-LisWebShell`.
+  Why: a web session under edit was asked a market question on 2026-12-09 and its
+  closing rule (files changed, test counts) did not fit (ROADMAP, "Web clock and
+  budget").
 - build: the lean set, for a task that makes something new and names no files (a
   page, a tool, a small app, with or without web research). The model creates its
   files in one new folder under the working directory and changes nothing outside it.
   The policy sets an order: with web tools, about 20 searches and 20 page reads of
-  6,000 tokens or less (a budget in the policy text only; no hook counts it), facts
+  6,000 tokens or less (no hook counts these two; the loop guard's web budget of 40
+  per user message is the hard cap), facts
   appended to `notes.md` with their source; then a first working version
   of the deliverable before any polishing; each check run once; a short report.
   Checks: `git status --porcelain` shows only the new folder, then verify-doc and

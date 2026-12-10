@@ -375,7 +375,10 @@ Get-ChildItem $env:TEMP -Filter lis-web-*.env
   `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe`, arguments `-w new -d <workdir> pwsh
   -NoProfile -File <repo>\scripts\claude-local.ps1 -LisWeb -LisTerminal -LisStartServer
   -LisKeepState -LisTask edit --permission-mode acceptEdits`, start in `<workdir>` (an
-  empty directory outside the profile). `-w new` (added 2026-11-09 18:40) gives the
+  empty directory outside the profile). Since 2026-12-09 23:50 (read back from the
+  shortcut) it passes `-LisNoMouse` and `-LisTask general` instead of `edit`: the
+  icon does not know the task, and general covers questions, research, edits and new
+  builds (SETUP step 8). `-w new` (added 2026-11-09 18:40) gives the
   session its own Windows Terminal window; without it `wt.exe` adds a tab to whichever
   Windows Terminal window is already open (the 18:35 launch landed as a tab beside
   another session, which looked like a different terminal). `-LisStartServer` starts
